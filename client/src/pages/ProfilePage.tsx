@@ -1,87 +1,137 @@
-import { useState, type FormEvent } from 'react'
-import { Copy, KeyRound, Shield, ShieldAlert, ShieldCheck, UserCheck } from 'lucide-react'
-import http from '../lib/http'
-import { getApiErrorMessage, getValidImageUrl } from '../lib/format'
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Mail,
+  Phone,
+  Shield,
+  ShieldCheck,
+  ShieldOff,
+  User
+} from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
+import { formatDate, getApiErrorMessage, getInitials, getValidImageUrl } from '../lib/format'
+import http from '../lib/http'
+import type { TwoFactorSetupRes } from '../types/api'
 
-type ProfileTab = 'info' | 'password' | '2fa'
+type TabKey = 'info' | 'password' | '2fa'
 
 export default function ProfilePage() {
-  const { user, refreshProfile } = useAuth()
+  const { user, isLoading, refreshProfile } = useAuth()
   const toast = useToast()
 
-  const [tab, setTab] = useState<ProfileTab>('info')
+  const [tab, setTab] = useState<TabKey>('info')
 
-  const [name, setName] = useState(user?.name || '')
-  const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || '')
-  const [avatar, setAvatar] = useState(user?.avatar || '')
-  const [savingInfo, setSavingInfo] = useState(false)
+  // Tab 1: Info
+  const [name, setName] = useState('')
+  const [phoneNumber, setPhoneNumber] = useState('')
+  const [avatar, setAvatar] = useState('')
+  const [avatarPreviewError, setAvatarPreviewError] = useState(false)
+  const [savingProfile, setSavingProfile] = useState(false)
 
+  // Tab 2: Change password
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
-  const [savingPwd, setSavingPwd] = useState(false)
+  const [showPasswords, setShowPasswords] = useState(false)
+  const [savingPassword, setSavingPassword] = useState(false)
 
-  const [setupData, setSetupData] = useState<{ secret: string; uri: string } | null>(null)
+  // Tab 3: 2FA
+  const [setupData, setSetupData] = useState<TwoFactorSetupRes | null>(null)
   const [settingUp2fa, setSettingUp2fa] = useState(false)
   const [disableMode, setDisableMode] = useState<'totp' | 'otp'>('totp')
   const [disableCode, setDisableCode] = useState('')
-  const [disabling2fa, setDisabling2fa] = useState(false)
   const [sendingOtp, setSendingOtp] = useState(false)
+  const [otpCooldown, setOtpCooldown] = useState(0)
+  const [disabling2fa, setDisabling2fa] = useState(false)
 
-  if (!user) return null
+  useEffect(() => {
+    if (user) {
+      setName(user.name)
+      setPhoneNumber(user.phoneNumber)
+      setAvatar(user.avatar ?? '')
+    }
+  }, [user])
 
-  const validAvatar = getValidImageUrl(avatar || user.avatar)
+  useEffect(() => {
+    setAvatarPreviewError(false)
+  }, [avatar])
 
-  const handleSaveInfo = async (e: FormEvent) => {
+  useEffect(() => {
+    if (otpCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [otpCooldown])
+
+  const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault()
-    setSavingInfo(true)
+    const cleanName = name.trim()
+    const cleanPhone = phoneNumber.trim()
+    if (!cleanName) {
+      toast.warning('Vui lòng nhập họ tên.')
+      return
+    }
+    if (cleanPhone.length < 9 || cleanPhone.length > 15) {
+      toast.warning('Số điện thoại phải từ 9 đến 15 ký tự.')
+      return
+    }
+    setSavingProfile(true)
     try {
       await http.put('/profile', {
-        name: name.trim(),
-        phoneNumber: phoneNumber.trim(),
-        avatar: avatar.trim() || null,
+        name: cleanName,
+        phoneNumber: cleanPhone,
+        avatar: avatar.trim() || null
       })
       await refreshProfile()
-      toast.success('Cập nhật hồ sơ thành công!')
+      toast.success('Đã cập nhật thông tin cá nhân.')
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể cập nhật thông tin.'))
+      toast.error(getApiErrorMessage(err, 'Không thể cập nhật hồ sơ.'))
     } finally {
-      setSavingInfo(false)
+      setSavingProfile(false)
     }
   }
 
   const handleChangePassword = async (e: FormEvent) => {
     e.preventDefault()
-    if (newPassword !== confirmNewPassword) {
-      toast.error('Mật khẩu xác nhận không khớp.')
+    if (newPassword.length < 6) {
+      toast.warning('Mật khẩu mới phải có ít nhất 6 ký tự.')
       return
     }
-    setSavingPwd(true)
+    if (newPassword !== confirmNewPassword) {
+      toast.warning('Mật khẩu xác nhận không khớp.')
+      return
+    }
+    setSavingPassword(true)
     try {
       await http.put('/profile/change-password', {
         password: currentPassword,
         newPassword,
-        confirmNewPassword,
+        confirmNewPassword
       })
-      toast.success('Đổi mật khẩu thành công!')
       setCurrentPassword('')
       setNewPassword('')
       setConfirmNewPassword('')
+      toast.success('Đổi mật khẩu thành công!')
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể đổi mật khẩu.'))
     } finally {
-      setSavingPwd(false)
+      setSavingPassword(false)
     }
   }
 
   const handleSetup2fa = async () => {
     setSettingUp2fa(true)
     try {
-      const res = await http.post<{ secret: string; uri: string }>('/auth/2fa/setup', {})
+      const res = await http.post<TwoFactorSetupRes>('/auth/2fa/setup', {})
       setSetupData(res.data)
-      toast.success('Đã tạo khóa 2FA mới! Hãy lưu vào ứng dụng Authenticator.')
+      toast.success('Đã tạo mã bí mật 2FA. Hãy lưu lại vào ứng dụng Authenticator.')
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể thiết lập 2FA.'))
     } finally {
@@ -90,10 +140,15 @@ export default function ProfilePage() {
   }
 
   const handleSendDisableOtp = async () => {
+    if (!user?.email) return
     setSendingOtp(true)
     try {
-      await http.post('/auth/otp', { email: user.email, type: 'DISABLE_2FA' })
-      toast.success('Đã gửi mã OTP tắt 2FA tới email của bạn.')
+      await http.post('/auth/otp', {
+        email: user.email,
+        type: 'DISABLE_2FA'
+      })
+      setOtpCooldown(60)
+      toast.success('Đã gửi mã OTP tới email của bạn.')
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể gửi mã OTP.'))
     } finally {
@@ -103,344 +158,466 @@ export default function ProfilePage() {
 
   const handleDisable2fa = async (e: FormEvent) => {
     e.preventDefault()
-    if (disableCode.trim().length !== 6) {
-      toast.warning('Vui lòng nhập đủ 6 chữ số.')
+    const clean = disableCode.trim()
+    if (clean.length !== 6) {
+      toast.warning('Vui lòng nhập đúng 6 ký tự mã xác thực.')
       return
     }
     setDisabling2fa(true)
     try {
-      const payload =
-        disableMode === 'totp'
-          ? { totpCode: disableCode.trim() }
-          : { code: disableCode.trim() }
+      const payload = disableMode === 'totp' ? { totpCode: clean } : { code: clean }
       await http.post('/auth/2fa/disable', payload)
       setSetupData(null)
       setDisableCode('')
       toast.success('Đã tắt xác thực 2FA.')
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể tắt 2FA.'))
+      toast.error(getApiErrorMessage(err, 'Không thể tắt xác thực 2FA.'))
     } finally {
       setDisabling2fa(false)
     }
   }
 
-  const copyText = async (text: string, label: string) => {
+  const copyText = async (value: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(text)
-      toast.success(`Đã sao chép ${label}`)
+      await navigator.clipboard.writeText(value)
+      toast.success(`Đã sao chép ${label}.`)
     } catch {
-      toast.info(text)
+      toast.error('Không thể sao chép tự động.')
     }
   }
 
+  if (isLoading && !user) {
+    return (
+      <div className="flex min-h-[45vh] items-center justify-center">
+        <Loader2 className="h-7 w-7 animate-spin text-orange-600" />
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <div className="rounded-3xl border border-stone-200 bg-white p-10 text-center">
+        <p className="text-sm text-stone-600">Không thể tải thông tin hồ sơ.</p>
+        <button
+          type="button"
+          onClick={() => void refreshProfile()}
+          className="mt-3 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white"
+        >
+          Tải lại
+        </button>
+      </div>
+    )
+  }
+
+  const headerAvatar = getValidImageUrl(user.avatar)
+  const previewAvatar = getValidImageUrl(avatar)
+  const statusBadge =
+    user.status === 'ACTIVE'
+      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20'
+      : user.status === 'BLOCKED'
+        ? 'bg-red-50 text-red-700 ring-1 ring-red-600/20'
+        : 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20'
+
   return (
-    <div className='mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6'>
-      {/* Header Card */}
-      <div className='flex flex-col justify-between gap-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-xs sm:flex-row sm:items-center'>
-        <div className='flex items-center gap-4'>
-          {validAvatar ? (
+    <div className="mx-auto max-w-4xl space-y-6">
+      {/* Header Summary Card */}
+      <section className="flex flex-col gap-5 rounded-3xl border border-stone-200/80 bg-white p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4">
+          {headerAvatar ? (
             <img
-              src={validAvatar}
+              src={headerAvatar}
               alt={user.name}
-              className='h-16 w-16 rounded-2xl border border-stone-200 object-cover'
+              className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-orange-100"
             />
           ) : (
-            <div className='flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-100 text-2xl font-extrabold text-orange-700'>
-              {user.name[0]?.toUpperCase() || 'U'}
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-xl font-extrabold text-white shadow-sm">
+              {getInitials(user.name)}
             </div>
           )}
-          <div>
-            <h1 className='text-xl font-extrabold text-stone-900'>{user.name}</h1>
-            <p className='text-sm text-stone-500'>{user.email}</p>
-            <div className='mt-1.5 flex flex-wrap gap-2'>
-              <span className='rounded-md bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-700'>
-                Role: {user.role.name}
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-extrabold text-stone-900">{user.name}</h1>
+            <p className="flex items-center gap-1.5 truncate text-sm text-stone-500">
+              <Mail className="h-3.5 w-3.5 shrink-0" />
+              {user.email}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-bold text-orange-700 ring-1 ring-orange-600/20">
+                <Shield className="h-3 w-3" />
+                {user.role.name}
               </span>
-              <span className='rounded-md bg-stone-100 px-2 py-0.5 text-xs font-semibold text-stone-600'>
-                Trạng thái: {user.status}
+              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadge}`}>
+                {user.status}
               </span>
-              <span className='rounded-md bg-stone-100 px-2 py-0.5 text-xs font-semibold text-stone-600'>
-                {user.role.permissions.length} quyền API
+              <span className="text-xs text-stone-400">
+                {user.role.permissions.length} quyền hạn
               </span>
             </div>
           </div>
         </div>
-      </div>
+        <div className="text-xs text-stone-400 sm:text-right">
+          <p>ID: #{user.id}</p>
+          <p className="mt-0.5">Tham gia: {formatDate(user.createdAt, false)}</p>
+        </div>
+      </section>
 
       {/* Tabs */}
-      <div className='flex gap-2 border-b border-stone-200 pb-2'>
-        <button
-          type='button'
-          onClick={() => setTab('info')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${
-            tab === 'info'
-              ? 'bg-orange-600 text-white'
-              : 'bg-white text-stone-600 hover:bg-stone-100'
-          }`}
-        >
-          <UserCheck className='h-4 w-4' />
-          Thông tin cá nhân
-        </button>
-        <button
-          type='button'
-          onClick={() => setTab('password')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${
-            tab === 'password'
-              ? 'bg-orange-600 text-white'
-              : 'bg-white text-stone-600 hover:bg-stone-100'
-          }`}
-        >
-          <KeyRound className='h-4 w-4' />
-          Đổi mật khẩu
-        </button>
-        <button
-          type='button'
-          onClick={() => setTab('2fa')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${
-            tab === '2fa'
-              ? 'bg-orange-600 text-white'
-              : 'bg-white text-stone-600 hover:bg-stone-100'
-          }`}
-        >
-          <Shield className='h-4 w-4' />
-          Bảo mật 2FA
-        </button>
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-stone-200/80 bg-white p-2">
+        {[
+          { key: 'info' as const, label: 'Thông tin cá nhân', icon: User },
+          { key: 'password' as const, label: 'Đổi mật khẩu', icon: KeyRound },
+          { key: '2fa' as const, label: 'Bảo mật 2FA', icon: ShieldCheck }
+        ].map((item) => {
+          const Icon = item.icon
+          const active = tab === item.key
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                active
+                  ? 'bg-orange-600 text-white shadow-xs'
+                  : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {item.label}
+            </button>
+          )
+        })}
       </div>
 
-      {tab === 'info' && (
-        <form
-          onSubmit={handleSaveInfo}
-          className='space-y-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-xs'
-        >
-          <h2 className='text-lg font-bold text-stone-900'>Cập nhật thông tin</h2>
-          <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
+      {/* Tab Content */}
+      <section className="rounded-3xl border border-stone-200/80 bg-white p-6 sm:p-8">
+        {tab === 'info' && (
+          <form onSubmit={(e) => void handleSaveProfile(e)} className="max-w-xl space-y-5">
             <div>
-              <label className='mb-1 block text-xs font-semibold text-stone-600'>Họ và tên</label>
+              <h2 className="text-base font-bold text-stone-900">Cập nhật hồ sơ</h2>
+              <p className="mt-0.5 text-xs text-stone-500">
+                Thay đổi tên hiển thị, số điện thoại và ảnh đại diện (URL).
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">Email</label>
               <input
-                type='text'
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className='h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none'
+                type="email"
+                disabled
+                value={user.email}
+                className="h-10 w-full rounded-xl border border-stone-200 bg-stone-100 px-3.5 text-sm text-stone-500"
               />
             </div>
+
             <div>
-              <label className='mb-1 block text-xs font-semibold text-stone-600'>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">Họ và tên</label>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">
                 Số điện thoại (9–15 ký tự)
               </label>
-              <input
-                type='tel'
-                required
-                minLength={9}
-                maxLength={15}
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                className='h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none'
-              />
+              <div className="relative">
+                <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                <input
+                  type="tel"
+                  required
+                  minLength={9}
+                  maxLength={15}
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
+                />
+              </div>
             </div>
-          </div>
-          <div>
-            <label className='mb-1 block text-xs font-semibold text-stone-600'>
-              Avatar URL (để trống nếu không dùng)
-            </label>
-            <input
-              type='text'
-              value={avatar}
-              onChange={(e) => setAvatar(e.target.value)}
-              placeholder='https://...'
-              className='h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none'
-            />
-          </div>
-          <button
-            type='submit'
-            disabled={savingInfo}
-            className='rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50'
-          >
-            {savingInfo ? 'Đang lưu...' : 'Lưu thay đổi'}
-          </button>
-        </form>
-      )}
 
-      {tab === 'password' && (
-        <form
-          onSubmit={handleChangePassword}
-          className='space-y-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-xs'
-        >
-          <h2 className='text-lg font-bold text-stone-900'>Đổi mật khẩu</h2>
-          <div className='space-y-3 max-w-md'>
             <div>
-              <label className='mb-1 block text-xs font-semibold text-stone-600'>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+                URL ảnh đại diện (để trống nếu không dùng)
+              </label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="url"
+                  value={avatar}
+                  onChange={(e) => setAvatar(e.target.value)}
+                  placeholder="https://example.com/avatar.jpg"
+                  className="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
+                />
+                {previewAvatar && !avatarPreviewError && (
+                  <img
+                    src={previewAvatar}
+                    alt="Xem trước avatar"
+                    onError={() => setAvatarPreviewError(true)}
+                    className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-stone-200"
+                  />
+                )}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-orange-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:opacity-50"
+            >
+              {savingProfile ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              Lưu thay đổi
+            </button>
+          </form>
+        )}
+
+        {tab === 'password' && (
+          <form onSubmit={(e) => void handleChangePassword(e)} className="max-w-xl space-y-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-stone-900">Đổi mật khẩu</h2>
+                <p className="mt-0.5 text-xs text-stone-500">
+                  Mật khẩu mới tối thiểu 6 ký tự.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPasswords((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-stone-500 hover:text-stone-800"
+              >
+                {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showPasswords ? 'Ẩn' : 'Hiện'}
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">
                 Mật khẩu hiện tại
               </label>
               <input
-                type='password'
+                type={showPasswords ? 'text' : 'password'}
                 required
                 minLength={6}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                className='h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none'
+                className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
+
             <div>
-              <label className='mb-1 block text-xs font-semibold text-stone-600'>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">
                 Mật khẩu mới
               </label>
               <input
-                type='password'
+                type={showPasswords ? 'text' : 'password'}
                 required
                 minLength={6}
+                maxLength={100}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                className='h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none'
+                className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
+
             <div>
-              <label className='mb-1 block text-xs font-semibold text-stone-600'>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">
                 Xác nhận mật khẩu mới
               </label>
               <input
-                type='password'
+                type={showPasswords ? 'text' : 'password'}
                 required
                 minLength={6}
+                maxLength={100}
                 value={confirmNewPassword}
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
-                className='h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none'
-              />
-            </div>
-          </div>
-          <button
-            type='submit'
-            disabled={savingPwd}
-            className='rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50'
-          >
-            {savingPwd ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
-          </button>
-        </form>
-      )}
-
-      {tab === '2fa' && (
-        <div className='grid grid-cols-1 gap-6 md:grid-cols-2'>
-          <div className='space-y-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-xs'>
-            <div className='flex items-center gap-2 text-emerald-700'>
-              <ShieldCheck className='h-5 w-5' />
-              <h2 className='text-base font-bold text-stone-900'>Kích hoạt xác thực 2FA (TOTP)</h2>
-            </div>
-            <p className='text-xs leading-relaxed text-stone-500'>
-              Tạo khóa bí mật để thêm vào Google Authenticator hoặc Authy. Sau khi bật, đăng nhập
-              sẽ yêu cầu thêm mã 6 số.
-            </p>
-            <button
-              type='button'
-              disabled={settingUp2fa}
-              onClick={() => void handleSetup2fa()}
-              className='rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-600 disabled:opacity-50'
-            >
-              {settingUp2fa ? 'Đang khởi tạo...' : 'Thiết lập 2FA'}
-            </button>
-
-            {setupData && (
-              <div className='space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs'>
-                <div>
-                  <p className='font-bold text-stone-700'>Setup Key (Secret):</p>
-                  <div className='mt-1 flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 font-mono text-stone-900 border border-emerald-200'>
-                    <span className='truncate'>{setupData.secret}</span>
-                    <button
-                      type='button'
-                      onClick={() => void copyText(setupData.secret, 'Secret')}
-                      className='shrink-0 text-orange-600'
-                    >
-                      <Copy className='h-3.5 w-3.5' />
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <p className='font-bold text-stone-700'>OTPAuth URI:</p>
-                  <div className='mt-1 flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 font-mono text-stone-700 border border-emerald-200'>
-                    <span className='truncate'>{setupData.uri}</span>
-                    <button
-                      type='button'
-                      onClick={() => void copyText(setupData.uri, 'OTPAuth URI')}
-                      className='shrink-0 text-orange-600'
-                    >
-                      <Copy className='h-3.5 w-3.5' />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <form
-            onSubmit={handleDisable2fa}
-            className='space-y-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-xs'
-          >
-            <div className='flex items-center gap-2 text-rose-600'>
-              <ShieldAlert className='h-5 w-5' />
-              <h2 className='text-base font-bold text-stone-900'>Tắt xác thực 2FA</h2>
-            </div>
-
-            <div className='flex gap-2 text-xs font-semibold'>
-              <button
-                type='button'
-                onClick={() => setDisableMode('totp')}
-                className={`flex-1 rounded-xl border py-2 ${
-                  disableMode === 'totp'
-                    ? 'border-orange-600 bg-orange-50 text-orange-700'
-                    : 'border-stone-200 text-stone-600'
-                }`}
-              >
-                Dùng mã TOTP
-              </button>
-              <button
-                type='button'
-                onClick={() => setDisableMode('otp')}
-                className={`flex-1 rounded-xl border py-2 ${
-                  disableMode === 'otp'
-                    ? 'border-orange-600 bg-orange-50 text-orange-700'
-                    : 'border-stone-200 text-stone-600'
-                }`}
-              >
-                Dùng mã OTP Email
-              </button>
-            </div>
-
-            {disableMode === 'otp' && (
-              <button
-                type='button'
-                disabled={sendingOtp}
-                onClick={() => void handleSendDisableOtp()}
-                className='w-full rounded-xl border border-stone-200 bg-stone-50 py-2 text-xs font-bold text-stone-700 hover:bg-stone-100'
-              >
-                {sendingOtp ? 'Đang gửi OTP...' : 'Gửi mã OTP về Email'}
-              </button>
-            )}
-
-            <div>
-              <label className='mb-1 block text-xs font-semibold text-stone-600'>
-                {disableMode === 'totp' ? 'Mã TOTP (6 chữ số)' : 'Mã OTP Email (6 chữ số)'}
-              </label>
-              <input
-                type='text'
-                maxLength={6}
-                required
-                value={disableCode}
-                onChange={(e) => setDisableCode(e.target.value)}
-                placeholder='123456'
-                className='h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm tracking-widest focus:border-orange-500 focus:bg-white focus:outline-none'
+                className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
 
             <button
-              type='submit'
-              disabled={disabling2fa}
-              className='w-full rounded-xl bg-rose-600 py-2.5 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50'
+              type="submit"
+              disabled={savingPassword}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-orange-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:opacity-50"
             >
-              {disabling2fa ? 'Đang xử lý...' : 'Tắt 2FA'}
+              {savingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
+              Cập nhật mật khẩu
             </button>
           </form>
-        </div>
-      )}
+        )}
+
+        {tab === '2fa' && (
+          <div className="space-y-8">
+            {/* Setup 2FA */}
+            <div className="space-y-4">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
+                  <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                  Thiết lập xác thực 2 yếu tố (TOTP)
+                </h2>
+                <p className="mt-1 text-sm text-stone-500">
+                  Bật 2FA để bảo vệ tài khoản bằng mã 6 số từ Google Authenticator, Authy hoặc
+                  1Password. Khóa bí mật chỉ hiển thị cục bộ, không gửi ra dịch vụ QR bên ngoài.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={settingUp2fa}
+                onClick={() => void handleSetup2fa()}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-stone-900 px-5 text-sm font-bold text-white transition hover:bg-orange-600 disabled:opacity-50"
+              >
+                {settingUp2fa ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4" />
+                )}
+                Thiết lập 2FA
+              </button>
+
+              {setupData && (
+                <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                    Thông tin cấu hình Authenticator (hãy lưu an toàn)
+                  </p>
+                  <div>
+                    <span className="text-xs font-medium text-stone-600">
+                      Secret key (nhập thủ công trong ứng dụng):
+                    </span>
+                    <div className="mt-1 flex items-center gap-2">
+                      <code className="flex-1 overflow-x-auto rounded-lg bg-white px-3 py-2 font-mono text-xs font-bold text-stone-900 ring-1 ring-emerald-200">
+                        {setupData.secret}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(setupData.secret, 'Secret key')}
+                        className="inline-flex h-9 items-center gap-1 rounded-lg bg-white px-3 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Sao chép
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="text-xs font-medium text-stone-600">OTPAuth URI:</span>
+                    <div className="mt-1 flex items-center gap-2">
+                      <code className="flex-1 overflow-x-auto break-all rounded-lg bg-white px-3 py-2 font-mono text-[11px] text-stone-700 ring-1 ring-emerald-200">
+                        {setupData.uri}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(setupData.uri, 'OTPAuth URI')}
+                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-white px-3 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Sao chép
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Disable 2FA */}
+            <form
+              onSubmit={(e) => void handleDisable2fa(e)}
+              className="max-w-xl space-y-4 border-t border-stone-100 pt-6"
+            >
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
+                  <ShieldOff className="h-5 w-5 text-red-600" />
+                  Tắt xác thực 2FA
+                </h2>
+                <p className="mt-1 text-xs text-stone-500">
+                  Chỉ chọn 1 trong 2 phương thức: mã TOTP từ ứng dụng hoặc mã OTP gửi về email.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <label
+                  className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
+                    disableMode === 'totp'
+                      ? 'border-orange-500 bg-orange-50 text-orange-700'
+                      : 'border-stone-200 bg-white text-stone-700'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="disableMode"
+                    checked={disableMode === 'totp'}
+                    onChange={() => {
+                      setDisableMode('totp')
+                      setDisableCode('')
+                    }}
+                    className="accent-orange-600"
+                  />
+                  Mã TOTP (6 số)
+                </label>
+                <label
+                  className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
+                    disableMode === 'otp'
+                      ? 'border-orange-500 bg-orange-50 text-orange-700'
+                      : 'border-stone-200 bg-white text-stone-700'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="disableMode"
+                    checked={disableMode === 'otp'}
+                    onChange={() => {
+                      setDisableMode('otp')
+                      setDisableCode('')
+                    }}
+                    className="accent-orange-600"
+                  />
+                  Mã OTP Email (6 số)
+                </label>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={disableCode}
+                  onChange={(e) => setDisableCode(e.target.value.replace(/\s/g, ''))}
+                  placeholder={disableMode === 'totp' ? 'Nhập 6 số TOTP' : 'Nhập 6 số OTP từ email'}
+                  className="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 font-mono text-sm tracking-widest focus:border-orange-500 focus:bg-white focus:outline-none"
+                />
+                {disableMode === 'otp' && (
+                  <button
+                    type="button"
+                    disabled={sendingOtp || otpCooldown > 0}
+                    onClick={() => void handleSendDisableOtp()}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+                  >
+                    {sendingOtp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {otpCooldown > 0 ? `Gửi lại (${otpCooldown}s)` : 'Gửi mã OTP'}
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={disabling2fa}
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-5 text-sm font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+              >
+                {disabling2fa && <Loader2 className="h-4 w-4 animate-spin" />}
+                Tắt 2FA
+              </button>
+            </form>
+          </div>
+        )}
+      </section>
     </div>
   )
 }
-

@@ -92,12 +92,12 @@ import pino from 'pino'
         {
           name: 'short',
           ttl: 60000, // 1 minute
-          limit: 5,
+          limit: 120,
         },
         {
           name: 'long',
           ttl: 120000, // 2 minutes
-          limit: 7,
+          limit: 240,
         },
       ],
     }),

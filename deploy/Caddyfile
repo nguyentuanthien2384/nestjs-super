@@ -1,0 +1,43 @@
+# SITE_ADDRESS defaults to :80 (HTTP only - works for localhost or raw VPS IP).
+# For production with automatic Let's Encrypt HTTPS, set SITE_ADDRESS in root .env:
+#   SITE_ADDRESS=yourdomain.com
+# Or with www redirect:
+#   SITE_ADDRESS=yourdomain.com, www.yourdomain.com
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# Backend REST API (strips /api prefix: /api/products -> api:3000/products)
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	# Socket.IO / WebSocket (Caddy v2 upgrades WebSocket connections automatically)
+	handle /socket.io/* {
+		reverse_proxy api:3000
+	}
+
+	# Cache hashed Vite assets aggressively, keep index.html uncached
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	@html path / /index.html
+	header @html Cache-Control "no-cache"
+
+	# Static React SPA (fallback unknown routes to /index.html for React Router)
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# --- Optional: Separate API subdomain (e.g. api.yourdomain.com) ---
+# If you prefer subdomain routing instead of /api/*:
+# 1. Uncomment the block below and replace with {$API_ADDRESS}.
+# 2. Set VITE_API_URL=https://api.yourdomain.com in root .env and rebuild `web`.
+# 3. Update CORS_ORIGIN, GOOGLE_REDIRECT_URI, PREFIX_STATIC_ENPOINT in root .env.
+#
+# {$API_ADDRESS} {
+# 	encode zstd gzip
+# 	reverse_proxy api:3000
+# }

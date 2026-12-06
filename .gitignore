@@ -13,6 +13,7 @@ build/
 # Environment variables & secrets
 .env
 .env.*
+!.env.production.example
 # Uncomment line below ONLY after replacing real API keys/secrets in ecom/.env.example with placeholders
 # !.env.example
 *.local

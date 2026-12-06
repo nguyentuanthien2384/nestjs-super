@@ -3,13 +3,11 @@ import fs from 'fs'
 import path from 'path'
 import { config } from 'dotenv'
 
-config({
-  path: '.env',
-})
-// Kiểm tra coi thử có file .env hay chưa
-if (!fs.existsSync(path.resolve('.env'))) {
-  console.log('Không tìm thấy file .env')
-  process.exit(1)
+const envPath = path.resolve('.env')
+if (fs.existsSync(envPath)) {
+  config({
+    path: envPath,
+  })
 }
 
 const configSchema = z.object({
@@ -39,6 +37,11 @@ const configSchema = z.object({
   REDIS_URL: z.string(),
   CORS_ORIGIN: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  TRUST_PROXY: z.string().optional(),
+  LOG_TO_FILE: z.enum(['true', 'false']).optional(),
+  ENABLE_SWAGGER: z.enum(['true', 'false']).optional(),
 })
 
 const configServer = configSchema.safeParse(process.env)
@@ -64,6 +67,15 @@ export function getCorsOrigins(): string[] {
   return Array.from(
     new Set([new URL(envConfig.GOOGLE_CLIENT_REDIRECT_URI).origin, 'http://localhost:3000', 'http://localhost:3300']),
   )
+}
+
+export function getTrustProxy(): boolean | number | string {
+  const raw = envConfig.TRUST_PROXY?.trim()
+  if (!raw) return 'loopback'
+  if (raw === 'true') return true
+  if (raw === 'false') return false
+  if (/^\d+$/.test(raw)) return Number(raw)
+  return raw
 }
 
 export default envConfig

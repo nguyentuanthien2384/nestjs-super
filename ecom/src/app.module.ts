@@ -16,6 +16,7 @@ import { MediaModule } from 'src/routes/media/media.module'
 import { BrandModule } from 'src/routes/brand/brand.module'
 import { BrandTranslationModule } from 'src/routes/brand/brand-translation/brand-translation.module'
 import { AcceptLanguageResolver, I18nModule, QueryResolver } from 'nestjs-i18n'
+import fs from 'fs'
 import path from 'path'
 import { CategoryModule } from 'src/routes/category/category.module'
 import { CategoryTranslationModule } from 'src/routes/category/category-translation/category-translation.module'
@@ -40,36 +41,44 @@ import { LoggerModule } from 'nestjs-pino'
 import pino from 'pino'
 import { redis } from 'src/shared/redis'
 
+const isTestEnv = process.env.NODE_ENV === 'test'
+const isProductionEnv = process.env.NODE_ENV === 'production'
+const shouldLogToFile = envConfig.LOG_TO_FILE ? envConfig.LOG_TO_FILE === 'true' : !isProductionEnv
+const i18nPath = fs.existsSync(path.join(__dirname, 'i18n')) ? path.join(__dirname, 'i18n') : path.resolve('src/i18n/')
+
 @Module({
   imports: [
     LoggerModule.forRoot({
-      pinoHttp:
-        process.env.NODE_ENV === 'test'
-          ? {
-              level: 'silent',
-            }
-          : {
-              serializers: {
-                req(req: any) {
-                  return {
-                    method: req.method,
-                    url: req.url,
-                    query: req.query,
-                    params: req.params,
-                  }
-                },
-                res(res: any) {
-                  return {
-                    statusCode: res.statusCode,
-                  }
-                },
+      pinoHttp: isTestEnv
+        ? {
+            level: 'silent',
+          }
+        : {
+            serializers: {
+              req(req: any) {
+                return {
+                  method: req.method,
+                  url: req.url,
+                  query: req.query,
+                  params: req.params,
+                }
               },
-              stream: pino.destination({
-                dest: path.resolve('logs/app.log'),
-                sync: false, // Asynchronous logging
-                mkdir: true, // Create the directory if it doesn't exist
-              }),
+              res(res: any) {
+                return {
+                  statusCode: res.statusCode,
+                }
+              },
             },
+            ...(shouldLogToFile
+              ? {
+                  stream: pino.destination({
+                    dest: path.resolve('logs/app.log'),
+                    sync: false, // Asynchronous logging
+                    mkdir: true, // Create the directory if it doesn't exist
+                  }),
+                }
+              : {}),
+          },
     }),
     CacheModule.registerAsync({
       isGlobal: true,
@@ -88,11 +97,11 @@ import { redis } from 'src/shared/redis'
     I18nModule.forRoot({
       fallbackLanguage: 'en',
       loaderOptions: {
-        path: path.resolve('src/i18n/'),
-        watch: process.env.NODE_ENV !== 'test',
+        path: i18nPath,
+        watch: !isProductionEnv && !isTestEnv,
       },
       resolvers: [{ use: QueryResolver, options: ['lang'] }, AcceptLanguageResolver],
-      typesOutputPath: path.resolve('src/generated/i18n.generated.ts'),
+      ...(isProductionEnv ? {} : { typesOutputPath: path.resolve('src/generated/i18n.generated.ts') }),
     }),
     ThrottlerModule.forRoot({
       throttlers: [

@@ -1,0 +1,17 @@
+node_modules
+dist
+coverage
+logs
+upload
+test
+.git
+.gitignore
+.env
+.env.*
+*.log
+*.tsbuildinfo
+.react-email
+.DS_Store
+Thumbs.db
+Dockerfile
+.dockerignore

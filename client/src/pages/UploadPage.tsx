@@ -87,8 +87,8 @@ export default function UploadPage() {
       toast.warning('Vui lòng chọn một file ảnh trước.')
       return
     }
-    if (mode === 'direct' && !isAuthenticated) {
-      toast.info('Chế độ Upload qua máy chủ (Multipart) yêu cầu đăng nhập.')
+    if (!isAuthenticated) {
+      toast.info('Vui lòng đăng nhập để tải ảnh lên.')
       return
     }
 
@@ -172,9 +172,12 @@ export default function UploadPage() {
               : 'bg-stone-50 text-stone-700 hover:bg-stone-100'
           }`}
         >
-          <span className="text-sm font-bold">Presigned URL (Trực tiếp lên S3)</span>
+          <span className="flex items-center gap-1.5 text-sm font-bold">
+            Presigned URL (Trực tiếp lên S3)
+            {!isAuthenticated && <Lock className="h-3.5 w-3.5 opacity-80" />}
+          </span>
           <span className={`text-xs ${mode === 'presigned' ? 'text-orange-100' : 'text-stone-500'}`}>
-            Tải trực tiếp lên lưu trữ đám mây (nhanh, không cần đăng nhập)
+            Tải trực tiếp lên lưu trữ đám mây (nhanh, yêu cầu đăng nhập)
           </span>
         </button>
 
@@ -199,11 +202,11 @@ export default function UploadPage() {
 
       {/* Main Upload Card */}
       <section className="space-y-5 rounded-3xl border border-stone-200/80 bg-white p-6">
-        {mode === 'direct' && !isAuthenticated && (
+        {!isAuthenticated && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-stone-50 p-4 text-sm text-stone-700 ring-1 ring-stone-200">
             <span className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-orange-600" />
-              Bạn cần đăng nhập để sử dụng chế độ Upload qua máy chủ (Multipart).
+              Bạn cần đăng nhập để sử dụng tính năng tải ảnh lên.
             </span>
             <Link
               to="/login?redirect=%2Fupload"
@@ -274,7 +277,7 @@ export default function UploadPage() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            disabled={!file || isUploading || (mode === 'direct' && !isAuthenticated)}
+            disabled={!file || isUploading || !isAuthenticated}
             onClick={() => void handleUpload()}
             className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:opacity-50"
           >

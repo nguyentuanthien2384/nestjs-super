@@ -4,8 +4,9 @@ import { google } from 'googleapis'
 import { GoogleAuthStateType } from 'src/routes/auth/auth.model'
 import { AuthRepository } from 'src/routes/auth/auth.repo'
 import { AuthService } from 'src/routes/auth/auth.service'
-import { GoogleUserInfoError } from 'src/routes/auth/auth.error'
+import { GoogleUserInfoError, UnauthorizedAccessException } from 'src/routes/auth/auth.error'
 import envConfig from 'src/shared/config'
+import { UserStatus } from 'src/shared/constants/auth.constant'
 import { HashingService } from 'src/shared/services/hashing.service'
 import { v4 as uuidv4 } from 'uuid'
 import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
@@ -78,6 +79,9 @@ export class GoogleService {
       let user = await this.authRepository.findUniqueUserIncludeRole({
         email: data.email,
       })
+      if (user && user.status === UserStatus.BLOCKED) {
+        throw UnauthorizedAccessException
+      }
       // Nếu không có user tức là người mới, vậy nên sẽ tiến hành đăng ký
       if (!user) {
         const clientRoleId = await this.sharedRoleRepository.getClientRoleId()

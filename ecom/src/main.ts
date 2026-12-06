@@ -5,6 +5,7 @@ import { WebsocketAdapter } from 'src/websockets/websocket.adapter'
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger'
 import { cleanupOpenApiDoc } from 'nestjs-zod'
 import helmet from 'helmet'
+import { getCorsOrigins } from 'src/shared/config'
 // import { LoggingInterceptor } from 'src/shared/interceptor/logging.interceptor'
 import { Logger } from 'nestjs-pino'
 
@@ -12,7 +13,10 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true })
   app.useLogger(app.get(Logger))
   app.set('trust proxy', 'loopback') // Trust requests from the loopback address
-  app.enableCors()
+  app.enableCors({
+    origin: getCorsOrigins(),
+    credentials: true,
+  })
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
   // app.useGlobalInterceptors(new LoggingInterceptor())
 
@@ -43,4 +47,4 @@ async function bootstrap() {
 
   await app.listen(process.env.PORT ?? 3000)
 }
-bootstrap()
+void bootstrap()

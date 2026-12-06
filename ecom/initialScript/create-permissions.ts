@@ -1,9 +1,21 @@
+import { CACHE_MANAGER } from '@nestjs/cache-manager'
 import { NestFactory } from '@nestjs/core'
+import { Cache } from 'cache-manager'
 import { AppModule } from 'src/app.module'
 import { HTTPMethod, RoleName } from 'src/shared/constants/role.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
 
-const SellerModule = ['AUTH', 'MEDIA', 'MANAGE-PRODUCT', 'PRODUCT-TRANSLATIONS', 'PROFILE', 'CART', 'ORDERS', 'REVIEWS']
+const SellerModule = [
+  'AUTH',
+  'MEDIA',
+  'MANAGE-PRODUCT',
+  'MANAGE-ORDER',
+  'PRODUCT-TRANSLATIONS',
+  'PROFILE',
+  'CART',
+  'ORDERS',
+  'REVIEWS',
+]
 const ClientModule = ['AUTH', 'MEDIA', 'PROFILE', 'CART', 'ORDERS', 'REVIEWS']
 const prisma = new PrismaService()
 
@@ -99,7 +111,19 @@ async function bootstrap() {
     updateRole(sellerPermissionIds, RoleName.Seller),
     updateRole(clientPermissionIds, RoleName.Client),
   ])
+  const cacheManager = app.get<Cache>(CACHE_MANAGER)
+  const roles = await prisma.role.findMany({
+    where: {
+      name: {
+        in: [RoleName.Admin, RoleName.Seller, RoleName.Client],
+      },
+      deletedAt: null,
+    },
+    select: { id: true },
+  })
+  await Promise.all(roles.map((role) => cacheManager.del(`role:${role.id}`)))
   await prisma.$disconnect()
+  await app.close()
   process.exit(0)
 }
 

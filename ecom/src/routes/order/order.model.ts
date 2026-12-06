@@ -46,6 +46,10 @@ export const GetOrderListQuerySchema = PaginationQuerySchema.extend({
   status: OrderStatusSchema.optional(),
 })
 
+export const GetManageOrderListQuerySchema = GetOrderListQuerySchema.extend({
+  shopId: z.coerce.number().int().positive().optional(),
+})
+
 export const GetOrderDetailResSchema = OrderSchema.extend({
   items: z.array(ProductSKUSnapshotSchema),
 })
@@ -67,6 +71,12 @@ export const CreateOrderBodySchema = z
 export const CreateOrderResSchema = z.object({ orders: z.array(OrderSchema), paymentId: z.number() })
 export const CancelOrderBodySchema = z.object({})
 export const CancelOrderResSchema = OrderSchema
+export const UpdateOrderStatusBodySchema = z
+  .object({
+    status: OrderStatusSchema,
+  })
+  .strict()
+export const UpdateOrderStatusResSchema = OrderSchema
 
 export const GetOrderParamsSchema = z
   .object({
@@ -76,8 +86,11 @@ export const GetOrderParamsSchema = z
 
 export type GetOrderListResType = z.infer<typeof GetOrderListResSchema>
 export type GetOrderListQueryType = z.infer<typeof GetOrderListQuerySchema>
+export type GetManageOrderListQueryType = z.infer<typeof GetManageOrderListQuerySchema>
 export type GetOrderDetailResType = z.infer<typeof GetOrderDetailResSchema>
 export type GetOrderParamsType = z.infer<typeof GetOrderParamsSchema>
 export type CreateOrderBodyType = z.infer<typeof CreateOrderBodySchema>
 export type CreateOrderResType = z.infer<typeof CreateOrderResSchema>
 export type CancelOrderResType = z.infer<typeof CancelOrderResSchema>
+export type UpdateOrderStatusBodyType = z.infer<typeof UpdateOrderStatusBodySchema>
+export type UpdateOrderStatusResType = z.infer<typeof UpdateOrderStatusResSchema>

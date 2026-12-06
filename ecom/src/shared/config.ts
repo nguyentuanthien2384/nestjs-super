@@ -37,6 +37,8 @@ const configSchema = z.object({
   S3_BUCKET_NAME: z.string(),
   S3_ENPOINT: z.string(),
   REDIS_URL: z.string(),
+  CORS_ORIGIN: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
 })
 
 const configServer = configSchema.safeParse(process.env)
@@ -48,5 +50,20 @@ if (!configServer.success) {
 }
 
 const envConfig = configServer.data
+
+export function getCorsOrigins(): string[] {
+  if (envConfig.CORS_ORIGIN) {
+    return Array.from(
+      new Set(
+        envConfig.CORS_ORIGIN.split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
+    )
+  }
+  return Array.from(
+    new Set([new URL(envConfig.GOOGLE_CLIENT_REDIRECT_URI).origin, 'http://localhost:3000', 'http://localhost:3300']),
+  )
+}
 
 export default envConfig

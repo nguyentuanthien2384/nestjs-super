@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common'
 import { OrderStatus, Prisma } from '@prisma/client'
+import { Lock } from 'redlock'
 import {
   CannotCancelOrderException,
+  InvalidOrderStatusTransitionException,
   NotFoundCartItemException,
   OrderNotFoundException,
   OutOfStockSKUException,
@@ -12,10 +14,13 @@ import {
   CancelOrderResType,
   CreateOrderBodyType,
   CreateOrderResType,
+  GetManageOrderListQueryType,
   GetOrderDetailResType,
   GetOrderListQueryType,
   GetOrderListResType,
+  UpdateOrderStatusResType,
 } from 'src/routes/order/order.model'
+import { OrderStatusType } from 'src/shared/constants/order.constant'
 import { OrderProducer } from 'src/routes/order/order.producer'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { SerializeAll } from 'src/shared/constants/serialize.decorator'
@@ -23,6 +28,15 @@ import { VersionConflictException } from 'src/shared/error'
 import { isNotFoundPrismaError } from 'src/shared/helpers'
 import { redlock } from 'src/shared/redis'
 import { PrismaService } from 'src/shared/services/prisma.service'
+
+const ALLOWED_ORDER_STATUS_TRANSITIONS: Record<OrderStatusType, OrderStatusType[]> = {
+  PENDING_PAYMENT: ['CANCELLED'],
+  PENDING_PICKUP: ['PENDING_DELIVERY', 'CANCELLED'],
+  PENDING_DELIVERY: ['DELIVERED', 'RETURNED'],
+  DELIVERED: ['RETURNED'],
+  RETURNED: [],
+  CANCELLED: [],
+}
 
 @Injectable()
 @SerializeAll()
@@ -46,7 +60,7 @@ export class OrderRepo {
       where,
     })
     // Lấy list order
-    const data$ = await this.prismaService.order.findMany({
+    const data$ = this.prismaService.order.findMany({
       where,
       include: {
         items: true,
@@ -97,9 +111,12 @@ export class OrderRepo {
     )
 
     // Lock tất cả các SKU cần mua theo thứ tự tăng dần để tránh deadlock
-    const locks = await Promise.all(uniqueSortedSkuIds.map((skuId) => redlock.acquire([`lock:sku:${skuId}`], 3000))) // Giữ khóa trong 3 giây
+    const locks: Lock[] = []
 
     try {
+      for (const skuId of uniqueSortedSkuIds) {
+        locks.push(await redlock.acquire([`lock:sku:${skuId}`], 3000)) // Giữ khóa trong 3 giây
+      }
       const [paymentId, orders] = await this.prismaService.$transaction<[number, CreateOrderResType['orders']]>(
         async (tx) => {
           // await tx.$queryRaw`SELECT * FROM "SKU" WHERE id IN (${Prisma.join(skuIds)}) FOR UPDATE`
@@ -252,10 +269,11 @@ export class OrderRepo {
                 throw e
               })
           }
-          await this.orderProducer.addCancelPaymentJob(payment.id)
           return [payment.id, orders]
         },
       )
+
+      await this.orderProducer.addCancelPaymentJob(paymentId)
 
       return {
         paymentId,
@@ -285,7 +303,7 @@ export class OrderRepo {
   }
 
   async cancel(userId: number, orderId: number): Promise<CancelOrderResType> {
-    return this.prismaService.$transaction(async (tx) => {
+    const { updatedOrder, shouldRemoveCancelJob, paymentId } = await this.prismaService.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: {
           id: orderId,
@@ -359,7 +377,170 @@ export class OrderRepo {
           id: orderId,
         },
       })
-      return updatedOrder as any
+      return {
+        updatedOrder,
+        shouldRemoveCancelJob: remainingPendingCount === 0,
+        paymentId: order.paymentId,
+      }
     })
+
+    if (shouldRemoveCancelJob) {
+      await this.orderProducer.removeCancelPaymentJob(paymentId).catch(() => {})
+    }
+
+    return updatedOrder as any
+  }
+
+  async listForManagement(query: GetManageOrderListQueryType): Promise<GetOrderListResType> {
+    const { page, limit, status, shopId } = query
+    const skip = (page - 1) * limit
+    const take = limit
+    const where: Prisma.OrderWhereInput = {
+      deletedAt: null,
+      ...(status ? { status } : {}),
+      ...(shopId ? { shopId } : {}),
+    }
+
+    const [data, totalItems] = await Promise.all([
+      this.prismaService.order.findMany({
+        where,
+        include: {
+          items: true,
+        },
+        skip,
+        take,
+        orderBy: {
+          createdAt: 'desc',
+        },
+      }),
+      this.prismaService.order.count({
+        where,
+      }),
+    ])
+
+    return {
+      data,
+      page,
+      limit,
+      totalItems,
+      totalPages: Math.ceil(totalItems / limit),
+    } as any
+  }
+
+  findById(orderId: number): Promise<GetOrderDetailResType | null> {
+    return this.prismaService.order.findUnique({
+      where: {
+        id: orderId,
+        deletedAt: null,
+      },
+      include: {
+        items: true,
+      },
+    }) as any
+  }
+
+  async updateStatus({
+    orderId,
+    status,
+    updatedById,
+  }: {
+    orderId: number
+    status: OrderStatusType
+    updatedById: number
+  }): Promise<UpdateOrderStatusResType> {
+    const { updatedOrder, shouldRemoveCancelJob, paymentId } = await this.prismaService.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: {
+          id: orderId,
+          deletedAt: null,
+        },
+        include: {
+          items: true,
+        },
+      })
+      if (!order) {
+        throw OrderNotFoundException
+      }
+
+      const currentStatus = order.status as OrderStatusType
+      const allowedNextStatuses = ALLOWED_ORDER_STATUS_TRANSITIONS[currentStatus] ?? []
+      if (!allowedNextStatuses.includes(status)) {
+        throw InvalidOrderStatusTransitionException
+      }
+
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          status: order.status,
+          deletedAt: null,
+        },
+        data: {
+          status,
+          updatedById,
+        },
+      })
+      if (count === 0) {
+        throw InvalidOrderStatusTransitionException
+      }
+
+      if (status === OrderStatus.CANCELLED || status === OrderStatus.RETURNED) {
+        await Promise.all(
+          order.items
+            .filter((item) => item.skuId !== null)
+            .map((item) =>
+              tx.sKU.updateMany({
+                where: {
+                  id: item.skuId as number,
+                },
+                data: {
+                  stock: {
+                    increment: item.quantity,
+                  },
+                },
+              }),
+            ),
+        )
+      }
+
+      let shouldRemoveCancelJob = false
+      if (currentStatus === OrderStatus.PENDING_PAYMENT && status === OrderStatus.CANCELLED) {
+        const remainingPendingCount = await tx.order.count({
+          where: {
+            paymentId: order.paymentId,
+            status: OrderStatus.PENDING_PAYMENT,
+            deletedAt: null,
+          },
+        })
+        if (remainingPendingCount === 0) {
+          await tx.payment.update({
+            where: {
+              id: order.paymentId,
+            },
+            data: {
+              status: PaymentStatus.FAILED,
+            },
+          })
+          shouldRemoveCancelJob = true
+        }
+      }
+
+      const updatedOrder = await tx.order.findUniqueOrThrow({
+        where: {
+          id: orderId,
+        },
+      })
+
+      return {
+        updatedOrder,
+        shouldRemoveCancelJob,
+        paymentId: order.paymentId,
+      }
+    })
+
+    if (shouldRemoveCancelJob) {
+      await this.orderProducer.removeCancelPaymentJob(paymentId).catch(() => {})
+    }
+
+    return updatedOrder as any
   }
 }

@@ -52,7 +52,7 @@ export class PaymentRepo {
     if (paymentTransaction) {
       throw new BadRequestException('Transaction already exists')
     }
-    const userId = await this.prismaService.$transaction(async (tx) => {
+    const { userId, paymentId } = await this.prismaService.$transaction(async (tx) => {
       await tx.paymentTransaction.create({
         data: {
           id: body.id,
@@ -130,10 +130,11 @@ export class PaymentRepo {
             status: OrderStatus.PENDING_PICKUP,
           },
         }),
-        this.paymentProducer.removeJob(paymentId),
       ])
-      return userId
+      return { userId, paymentId }
     })
+
+    await this.paymentProducer.removeJob(paymentId).catch(() => {})
 
     return userId
   }

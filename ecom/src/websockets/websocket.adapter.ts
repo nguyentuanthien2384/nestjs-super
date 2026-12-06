@@ -6,13 +6,14 @@ import { SharedWebsocketRepository } from 'src/shared/repositories/shared-websoc
 import { TokenService } from 'src/shared/services/token.service'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { createClient } from 'redis'
-import envConfig from 'src/shared/config'
+import envConfig, { getCorsOrigins } from 'src/shared/config'
 
-const namespaces = ['/', 'payment', 'chat']
 export class WebsocketAdapter extends IoAdapter {
   private readonly sharedWebsocketRepository: SharedWebsocketRepository
   private readonly tokenService: TokenService
   private adapterConstructor: ReturnType<typeof createAdapter>
+  private pubClient?: ReturnType<typeof createClient>
+  private subClient?: ReturnType<typeof createClient>
   constructor(app: INestApplicationContext) {
     super(app)
     this.sharedWebsocketRepository = app.get(SharedWebsocketRepository)
@@ -20,19 +21,26 @@ export class WebsocketAdapter extends IoAdapter {
   }
 
   async connectToRedis(): Promise<void> {
-    const pubClient = createClient({ url: envConfig.REDIS_URL })
-    const subClient = pubClient.duplicate()
+    this.pubClient = createClient({ url: envConfig.REDIS_URL })
+    this.subClient = this.pubClient.duplicate()
 
-    await Promise.all([pubClient.connect(), subClient.connect()])
+    await Promise.all([this.pubClient.connect(), this.subClient.connect()])
 
-    this.adapterConstructor = createAdapter(pubClient, subClient)
+    this.adapterConstructor = createAdapter(this.pubClient, this.subClient)
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([
+      this.pubClient?.quit().catch(() => {}),
+      this.subClient?.quit().catch(() => {}),
+    ])
   }
 
   createIOServer(port: number, options?: ServerOptions) {
     const server: Server = super.createIOServer(port, {
       ...options,
       cors: {
-        origin: true,
+        origin: getCorsOrigins(),
         credentials: true,
       },
     })
@@ -62,6 +70,7 @@ export class WebsocketAdapter extends IoAdapter {
     }
     try {
       const { userId } = await this.tokenService.verifyAccessToken(accessToken)
+      socket.data.userId = userId
       await socket.join(generateRoomUserId(userId))
       // await this.sharedWebsocketRepository.create({
       //   id: socket.id,

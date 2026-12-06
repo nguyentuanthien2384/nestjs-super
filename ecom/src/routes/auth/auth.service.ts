@@ -238,6 +238,9 @@ export class AuthService {
         // refresh token của họ đã bị đánh cắp
         throw RefreshTokenAlreadyUsedException
       }
+      if (refreshTokenInDb.user.deletedAt !== null || refreshTokenInDb.user.status === UserStatus.BLOCKED) {
+        throw UnauthorizedAccessException
+      }
       const {
         deviceId,
         user: {
@@ -245,19 +248,32 @@ export class AuthService {
           role: { name: roleName },
         },
       } = refreshTokenInDb
-      // 3. Cập nhật device
-      const $updateDevice = this.authRepository.updateDevice(deviceId, {
+      // 3. Tạo mới accessToken và refreshToken và thực hiện rotate atomic trong transaction
+      const [accessToken, newRefreshToken] = await Promise.all([
+        this.tokenService.signAccessToken({
+          userId,
+          deviceId,
+          roleId,
+          roleName,
+        }),
+        this.tokenService.signRefreshToken({
+          userId,
+        }),
+      ])
+      const decodedRefreshToken = await this.tokenService.verifyRefreshToken(newRefreshToken)
+      const rotated = await this.authRepository.rotateRefreshToken({
+        oldToken: refreshToken,
+        newToken: newRefreshToken,
+        userId,
+        expiresAt: new Date(decodedRefreshToken.exp * 1000),
+        deviceId,
         ip,
         userAgent,
       })
-      // 4. Xóa refreshToken cũ
-      const $deleteRefreshToken = this.authRepository.deleteRefreshToken({
-        token: refreshToken,
-      })
-      // 5. Tạo mới accessToken và refreshToken
-      const $tokens = this.generateTokens({ userId, roleId, roleName, deviceId })
-      const [, , tokens] = await Promise.all([$updateDevice, $deleteRefreshToken, $tokens])
-      return tokens
+      if (!rotated) {
+        throw RefreshTokenAlreadyUsedException
+      }
+      return { accessToken, refreshToken: newRefreshToken }
     } catch (error) {
       if (error instanceof HttpException) {
         throw error

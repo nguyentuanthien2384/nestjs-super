@@ -124,6 +124,46 @@ export class AuthRepository {
     }) as any
   }
 
+  async rotateRefreshToken({
+    oldToken,
+    newToken,
+    userId,
+    expiresAt,
+    deviceId,
+    ip,
+    userAgent,
+  }: {
+    oldToken: string
+    newToken: string
+    userId: number
+    expiresAt: Date
+    deviceId: number
+    ip: string
+    userAgent: string
+  }): Promise<boolean> {
+    return this.prismaService.$transaction(async (tx) => {
+      const deleted = await tx.refreshToken.deleteMany({
+        where: { token: oldToken },
+      })
+      if (deleted.count === 0) {
+        return false
+      }
+      await tx.device.update({
+        where: { id: deviceId },
+        data: { ip, userAgent },
+      })
+      await tx.refreshToken.create({
+        data: {
+          token: newToken,
+          userId,
+          expiresAt,
+          deviceId,
+        },
+      })
+      return true
+    })
+  }
+
   deleteVerificationCode(
     uniqueValue:
       | { id: number }

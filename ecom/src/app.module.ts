@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common'
+import { Inject, Module, OnModuleDestroy } from '@nestjs/common'
 import { AppController } from './app.controller'
 import { AppService } from './app.service'
 import { SharedModule } from 'src/shared/shared.module'
@@ -33,36 +33,43 @@ import { ThrottlerBehindProxyGuard } from 'src/shared/guards/throttler-behind-pr
 import { ReviewModule } from 'src/routes/review/review.module'
 import { ScheduleModule } from '@nestjs/schedule'
 import { RemoveRefreshTokenCronjob } from 'src/cronjobs/remove-refresh-token.cronjob'
-import { CacheModule } from '@nestjs/cache-manager'
+import { CACHE_MANAGER, CacheModule } from '@nestjs/cache-manager'
+import { Cache } from 'cache-manager'
 import { createKeyv } from '@keyv/redis'
 import { LoggerModule } from 'nestjs-pino'
 import pino from 'pino'
+import { redis } from 'src/shared/redis'
 
 @Module({
   imports: [
     LoggerModule.forRoot({
-      pinoHttp: {
-        serializers: {
-          req(req: any) {
-            return {
-              method: req.method,
-              url: req.url,
-              query: req.query,
-              params: req.params,
+      pinoHttp:
+        process.env.NODE_ENV === 'test'
+          ? {
+              level: 'silent',
             }
-          },
-          res(res: any) {
-            return {
-              statusCode: res.statusCode,
-            }
-          },
-        },
-        stream: pino.destination({
-          dest: path.resolve('logs/app.log'),
-          sync: false, // Asynchronous logging
-          mkdir: true, // Create the directory if it doesn't exist
-        }),
-      },
+          : {
+              serializers: {
+                req(req: any) {
+                  return {
+                    method: req.method,
+                    url: req.url,
+                    query: req.query,
+                    params: req.params,
+                  }
+                },
+                res(res: any) {
+                  return {
+                    statusCode: res.statusCode,
+                  }
+                },
+              },
+              stream: pino.destination({
+                dest: path.resolve('logs/app.log'),
+                sync: false, // Asynchronous logging
+                mkdir: true, // Create the directory if it doesn't exist
+              }),
+            },
     }),
     CacheModule.registerAsync({
       isGlobal: true,
@@ -82,7 +89,7 @@ import pino from 'pino'
       fallbackLanguage: 'en',
       loaderOptions: {
         path: path.resolve('src/i18n/'),
-        watch: true,
+        watch: process.env.NODE_ENV !== 'test',
       },
       resolvers: [{ use: QueryResolver, options: ['lang'] }, AcceptLanguageResolver],
       typesOutputPath: path.resolve('src/generated/i18n.generated.ts'),
@@ -141,4 +148,22 @@ import pino from 'pino'
     RemoveRefreshTokenCronjob,
   ],
 })
-export class AppModule {}
+export class AppModule implements OnModuleDestroy {
+  constructor(@Inject(CACHE_MANAGER) private readonly cacheManager: Cache) {}
+
+  async onModuleDestroy() {
+    const cacheWithStores = this.cacheManager as unknown as {
+      disconnect?: () => Promise<void>
+      stores?: Array<{ disconnect?: () => Promise<void> }>
+    }
+    if (typeof cacheWithStores.disconnect === 'function') {
+      await cacheWithStores.disconnect().catch(() => {})
+    }
+    if (Array.isArray(cacheWithStores.stores)) {
+      await Promise.all(cacheWithStores.stores.map((store) => store.disconnect?.().catch(() => {})))
+    }
+    if (redis.status !== 'end' && redis.status !== 'wait') {
+      await redis.quit().catch(() => redis.disconnect())
+    }
+  }
+}

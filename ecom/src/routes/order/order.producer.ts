@@ -22,4 +22,8 @@ export class OrderProducer {
       },
     )
   }
+
+  removeCancelPaymentJob(paymentId: number) {
+    return this.paymentQueue.remove(generateCancelPaymentJobId(paymentId))
+  }
 }

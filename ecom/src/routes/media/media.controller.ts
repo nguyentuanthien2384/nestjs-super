@@ -29,7 +29,7 @@ export class MediaController {
   @UseInterceptors(
     FilesInterceptor('files', 100, {
       limits: {
-        fileSize: 5 * 1024 * 1024, // 1MB
+        fileSize: 1 * 1024 * 1024, // 1MB
       },
     }),
   )
@@ -37,7 +37,7 @@ export class MediaController {
     @UploadedFiles(
       new ParseFilePipeWithUnlink({
         validators: [
-          new MaxFileSizeValidator({ maxSize: 1 * 1024 * 1024 }), // 5MB
+          new MaxFileSizeValidator({ maxSize: 1 * 1024 * 1024 }), // 1MB
           new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp)$/ }),
         ],
       }),
@@ -69,7 +69,6 @@ export class MediaController {
 
   @Post('images/upload/presigned-url')
   @ZodResponse({ type: PresignedUploadFileResDTO })
-  @IsPublic()
   async createPresignedUrl(@Body() body: PresignedUploadFileBodyDTO) {
     return this.mediaService.getPresignUrl(body)
   }

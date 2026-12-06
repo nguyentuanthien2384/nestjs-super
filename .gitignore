@@ -1,0 +1,83 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build & compiled output
+dist/
+dist-ssr/
+build/
+*.tsbuildinfo
+.react-email/
+
+# Environment variables & secrets
+.env
+.env.*
+# Uncomment line below ONLY after replacing real API keys/secrets in ecom/.env.example with placeholders
+# !.env.example
+*.local
+*.pem
+*.key
+
+# Local databases & dumps (do NOT ignore prisma/migrations/**/migration.sql)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+/*.sql
+*.dump
+*.backup
+
+# Uploaded files
+ecom/upload/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Temp & runtime files
+.temp/
+.tmp/
+pids/
+*.pid
+*.seed
+*.pid.lock
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# OS files
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# IDEs & editors
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.sublime-workspace
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+
+# Course watermark files
+*khoahocnhanh*.txt

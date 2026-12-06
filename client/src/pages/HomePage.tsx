@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useSearchParams } from 'react-router'
 import {
   ArrowRight,
-  ExternalLink,
   Layers,
+  PackageCheck,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -20,9 +20,10 @@ import {
   formatCurrency,
   getApiErrorMessage,
   getDiscountPercent,
-  getLocalizedProductName
+  getLocalizedProductName,
+  getValidImageUrl
 } from '../lib/format'
-import http, { API_BASE_URL } from '../lib/http'
+import http from '../lib/http'
 import type {
   Brand,
   Category,
@@ -112,12 +113,28 @@ export default function HomePage() {
     }
   }, [lang])
 
-  const duplicateBrandNames = useMemo(() => {
-    const counts = new Map<string, number>()
+  const brandGroups = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; logo: string; ids: number[] }>()
     for (const b of brands) {
-      counts.set(b.name.toLowerCase(), (counts.get(b.name.toLowerCase()) ?? 0) + 1)
+      const trimmed = b.name.trim()
+      const key = trimmed.toLowerCase()
+      const existing = map.get(key)
+      if (existing) {
+        existing.ids.push(b.id)
+        if (!existing.logo && b.logo) existing.logo = b.logo
+      } else {
+        map.set(key, { key, name: trimmed, logo: b.logo, ids: [b.id] })
+      }
     }
-    return counts
+    return Array.from(map.values())
+  }, [brands])
+
+  const brandNameById = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const b of brands) {
+      map.set(b.id, b.name.trim())
+    }
+    return map
   }, [brands])
 
   const fetchProducts = useCallback(async () => {
@@ -177,14 +194,17 @@ export default function HomePage() {
     updateParams((next) => next.delete('categories'))
   }
 
-  const toggleBrand = (id: number) => {
+  const toggleBrandGroup = (ids: number[]) => {
     updateParams((next) => {
       const current = parseNumberList(next.getAll('brandIds'))
+      const idSet = new Set(ids)
+      const isAnySelected = ids.some((id) => current.includes(id))
       next.delete('brandIds')
-      if (current.includes(id)) {
-        for (const b of current) if (b !== id) next.append('brandIds', String(b))
+      if (isAnySelected) {
+        for (const b of current) if (!idSet.has(b)) next.append('brandIds', String(b))
       } else {
-        for (const b of [...current, id]) next.append('brandIds', String(b))
+        const merged = Array.from(new Set([...current, ...ids]))
+        for (const b of merged) next.append('brandIds', String(b))
       }
     })
   }
@@ -244,16 +264,16 @@ export default function HomePage() {
             </button>
           )}
         </div>
-        {brands.length === 0 ? (
+        {brandGroups.length === 0 ? (
           <p className="text-xs text-stone-400">Chưa có thương hiệu</p>
         ) : (
           <div className="space-y-1.5">
-            {brands.map((brand) => {
-              const checked = selectedBrands.includes(brand.id)
-              const hasDup = (duplicateBrandNames.get(brand.name.toLowerCase()) ?? 0) > 1
+            {brandGroups.map((group) => {
+              const checked = group.ids.some((id) => selectedBrands.includes(id))
+              const logoUrl = getValidImageUrl(group.logo)
               return (
                 <label
-                  key={brand.id}
+                  key={group.key}
                   className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition ${
                     checked
                       ? 'bg-orange-50 font-semibold text-orange-700 ring-1 ring-orange-200'
@@ -263,15 +283,17 @@ export default function HomePage() {
                   <input
                     type="checkbox"
                     checked={checked}
-                    onChange={() => toggleBrand(brand.id)}
+                    onChange={() => toggleBrandGroup(group.ids)}
                     className="h-4 w-4 rounded border-stone-300 accent-orange-600"
                   />
-                  <span className="flex-1 truncate">
-                    {brand.name}
-                    {hasDup && (
-                      <span className="ml-1 text-xs font-normal text-stone-400">#{brand.id}</span>
-                    )}
-                  </span>
+                  {logoUrl && (
+                    <img
+                      src={logoUrl}
+                      alt=""
+                      className="h-5 w-5 shrink-0 rounded bg-white object-contain p-0.5 ring-1 ring-stone-200/70"
+                    />
+                  )}
+                  <span className="flex-1 truncate">{group.name}</span>
                 </label>
               )
             })}
@@ -339,14 +361,14 @@ export default function HomePage() {
           <div className="max-w-2xl space-y-3">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tracking-wide text-orange-50 backdrop-blur-xs">
               <Sparkles className="h-3.5 w-3.5 text-amber-200" />
-              Kết nối trực tiếp NestJS · Prisma · PostgreSQL · Redis
+              Ưu đãi mua sắm mỗi ngày
             </span>
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-4xl">
-              Mua sắm nhanh gọn, chọn biến thể &amp; đặt hàng trực tuyến
+              Khám phá sản phẩm chính hãng, giao nhanh tận nơi
             </h1>
             <p className="text-sm leading-relaxed text-orange-100 sm:text-base">
-              Khám phá danh mục sản phẩm có nhiều biến thể SKU, giỏ hàng theo shop, theo dõi đơn hàng,
-              đánh giá sau khi nhận và bảo mật 2FA.
+              Đa dạng danh mục, dễ dàng lựa chọn màu sắc và kích cỡ phù hợp, đặt hàng thuận tiện và
+              theo dõi đơn trực tuyến.
             </p>
           </div>
 
@@ -355,33 +377,31 @@ export default function HomePage() {
               href="#catalog"
               className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-orange-700 shadow-sm transition hover:bg-orange-50"
             >
-              Khám phá ngay
+              Mua sắm ngay
               <ArrowRight className="h-4 w-4" />
             </a>
-            <a
-              href={`${API_BASE_URL}/api`}
-              target="_blank"
-              rel="noreferrer"
+            <Link
+              to="/orders"
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 backdrop-blur-xs transition hover:bg-white/25"
             >
-              Swagger API
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+              <PackageCheck className="h-4 w-4" />
+              Theo dõi đơn hàng
+            </Link>
           </div>
         </div>
 
         <div className="relative mt-6 flex flex-wrap gap-x-6 gap-y-2 border-t border-white/15 pt-4 text-xs font-medium text-orange-100">
           <span className="inline-flex items-center gap-1.5">
             <Truck className="h-3.5 w-3.5 text-amber-200" />
-            Đặt hàng đa shop theo SKU
+            Giao hàng nhanh toàn quốc
           </span>
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-amber-200" />
-            JWT Refresh Token &amp; 2FA TOTP
+            Thanh toán an toàn, bảo mật
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Layers className="h-3.5 w-3.5 text-amber-200" />
-            {totalItems > 0 ? `${totalItems} sản phẩm đang mở bán` : 'Kho sản phẩm thời gian thực'}
+            {totalItems > 0 ? `${totalItems} sản phẩm đang mở bán` : 'Sản phẩm cập nhật mỗi ngày'}
           </span>
         </div>
       </section>
@@ -548,24 +568,40 @@ export default function HomePage() {
                   </span>
                 )
               })}
-              {selectedBrands.map((id) => {
-                const brand = brands.find((b) => b.id === id)
-                return (
+              {brandGroups
+                .filter((g) => g.ids.some((id) => selectedBrands.includes(id)))
+                .map((group) => (
                   <span
-                    key={`br-${id}`}
+                    key={`br-grp-${group.key}`}
                     className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-200"
                   >
-                    Thương hiệu: {brand ? `${brand.name} #${brand.id}` : `#${id}`}
+                    Thương hiệu: {group.name}
                     <button
                       type="button"
-                      onClick={() => toggleBrand(id)}
+                      onClick={() => toggleBrandGroup(group.ids)}
                       className="text-stone-400 hover:text-red-600"
                     >
                       <X className="h-3 w-3" />
                     </button>
                   </span>
-                )
-              })}
+                ))}
+              {selectedBrands
+                .filter((id) => !brandNameById.has(id))
+                .map((id) => (
+                  <span
+                    key={`br-${id}`}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-200"
+                  >
+                    Thương hiệu #{id}
+                    <button
+                      type="button"
+                      onClick={() => toggleBrandGroup([id])}
+                      className="text-stone-400 hover:text-red-600"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
               {(minPriceParam || maxPriceParam) && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-200">
                   Giá: {minPriceParam ? formatCurrency(Number(minPriceParam)) : '0 ₫'} –{' '}
@@ -715,7 +751,7 @@ export default function HomePage() {
                             )}
                           </div>
                           <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-400">
-                            <span>Mã #{product.id}</span>
+                            <span>{brandNameById.get(product.brandId) ?? 'Chính hãng'}</span>
                             {optionCount > 0 && <span>{optionCount} tùy chọn</span>}
                           </div>
                         </div>

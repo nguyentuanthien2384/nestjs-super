@@ -81,7 +81,7 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
   'Error.EmailAlreadyExists': 'Email này đã được sử dụng.',
   'Error.InvalidOTP': 'Mã OTP không đúng.',
   'Error.OTPExpired': 'Mã OTP đã hết hạn. Vui lòng gửi mã mới.',
-  'Error.FailedToSendOTP': 'Không thể gửi email OTP. Hãy kiểm tra RESEND_API_KEY trong ecom/.env.',
+  'Error.FailedToSendOTP': 'Không thể gửi mã OTP tới email lúc này. Vui lòng thử lại sau.',
   'Error.InvalidTOTPAndCode': 'Tài khoản đã bật 2FA. Vui lòng nhập mã TOTP hoặc mã OTP email.',
   'Error.InvalidTOTP': 'Mã xác thực 2FA (TOTP) không hợp lệ.',
   'Error.TOTPAlreadyEnabled': 'Xác thực 2FA đã được kích hoạt trước đó.',
@@ -128,7 +128,7 @@ export function parseApiError(error: unknown, fallback = 'Đã xảy ra lỗi. V
 
   if (!error.response) {
     return {
-      message: 'Không thể kết nối máy chủ API (http://localhost:3000). Hãy kiểm tra backend ecom đang chạy.',
+      message: 'Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
       rawCodes: ['NETWORK_ERROR']
     }
   }

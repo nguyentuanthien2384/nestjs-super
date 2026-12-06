@@ -7,7 +7,6 @@ import {
   Copy,
   ExternalLink,
   Image as ImageIcon,
-  Info,
   Loader2,
   Lock,
   Trash2,
@@ -133,10 +132,7 @@ export default function UploadPage() {
       setHistory((prev) => [record, ...prev])
       toast.success('Upload ảnh thành công!')
     } catch (err) {
-      const msg = getApiErrorMessage(
-        err,
-        'Upload thất bại. Kiểm tra lại cấu hình S3 và CORS trong ecom/.env.'
-      )
+      const msg = getApiErrorMessage(err, 'Tải ảnh lên thất bại. Vui lòng thử lại sau.')
       setError(msg)
       toast.error(msg)
     } finally {
@@ -176,9 +172,9 @@ export default function UploadPage() {
               : 'bg-stone-50 text-stone-700 hover:bg-stone-100'
           }`}
         >
-          <span className="text-sm font-bold">Presigned URL (S3)</span>
+          <span className="text-sm font-bold">Tải trực tiếp (Presigned URL)</span>
           <span className={`text-xs ${mode === 'presigned' ? 'text-orange-100' : 'text-stone-500'}`}>
-            Công khai · POST /media/images/upload/presigned-url
+            Tải trực tiếp lên lưu trữ đám mây (nhanh, không cần đăng nhập)
           </span>
         </button>
 
@@ -192,23 +188,13 @@ export default function UploadPage() {
           }`}
         >
           <span className="flex items-center gap-1.5 text-sm font-bold">
-            Upload trực tiếp (Multipart)
+            Tải qua máy chủ (Multipart)
             {!isAuthenticated && <Lock className="h-3.5 w-3.5 opacity-80" />}
           </span>
           <span className={`text-xs ${mode === 'direct' ? 'text-orange-100' : 'text-stone-500'}`}>
-            Cần đăng nhập · POST /media/images/upload
+            Tải lên qua máy chủ hệ thống (yêu cầu đăng nhập)
           </span>
         </button>
-      </div>
-
-      {/* S3 info note */}
-      <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-xs leading-relaxed text-amber-900">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-        <p>
-          Cả 2 chế độ đều đẩy file lên S3 theo biến <code className="font-mono font-semibold">S3_*</code>{' '}
-          trong <code className="font-mono font-semibold">ecom/.env</code>. Nếu key mẫu từ khóa học
-          hết hạn hoặc chưa bật CORS trên bucket, bước upload sẽ báo lỗi.
-        </p>
       </div>
 
       {/* Main Upload Card */}

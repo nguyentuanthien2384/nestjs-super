@@ -1,0 +1,453 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { CheckCircle2, Loader2, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
+import Pagination from '../Pagination'
+import { useToast } from '../../contexts/ToastContext'
+import { getApiErrorMessage, getInitials, getValidImageUrl } from '../../lib/format'
+import http from '../../lib/http'
+import type { AdminUser, PaginatedRes, Role, UserStatus } from '../../types/api'
+
+const STATUS_BADGES: Record<UserStatus, string> = {
+  ACTIVE: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20',
+  INACTIVE: 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20',
+  BLOCKED: 'bg-red-50 text-red-700 ring-1 ring-red-600/20'
+}
+
+export default function UsersAdminTab() {
+  const toast = useToast()
+
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [roles, setRoles] = useState<Role[]>([])
+  const [page, setPage] = useState(1)
+  const [totalItems, setTotalItems] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [isLoading, setIsLoading] = useState(true)
+
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<AdminUser | null>(null)
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  const [phoneNumber, setPhoneNumber] = useState('')
+  const [avatar, setAvatar] = useState('')
+  const [status, setStatus] = useState<UserStatus>('ACTIVE')
+  const [roleId, setRoleId] = useState<number>(0)
+  const [password, setPassword] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const fetchUsers = useCallback(async () => {
+    setIsLoading(true)
+    try {
+      const res = await http.get<PaginatedRes<AdminUser>>('/users', {
+        params: { page, limit: 10 }
+      })
+      setUsers(res.data.data)
+      setTotalItems(res.data.totalItems)
+      setTotalPages(Math.max(1, res.data.totalPages))
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Không thể tải danh sách người dùng.'))
+    } finally {
+      setIsLoading(false)
+    }
+  }, [page, toast])
+
+  useEffect(() => {
+    void fetchUsers()
+  }, [fetchUsers])
+
+  useEffect(() => {
+    let active = true
+    http
+      .get<PaginatedRes<Role>>('/roles', { params: { page: 1, limit: 100 } })
+      .then((res) => {
+        if (!active) return
+        setRoles(res.data.data)
+        if (res.data.data.length > 0) {
+          setRoleId((prev) => prev || res.data.data[0].id)
+        }
+      })
+      .catch(() => {
+        // Non-blocking
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const openCreate = () => {
+    setEditing(null)
+    setEmail('')
+    setName('')
+    setPhoneNumber('')
+    setAvatar('')
+    setStatus('ACTIVE')
+    setRoleId(roles[0]?.id ?? 0)
+    setPassword('')
+    setModalOpen(true)
+  }
+
+  const openEdit = (u: AdminUser) => {
+    setEditing(u)
+    setEmail(u.email)
+    setName(u.name)
+    setPhoneNumber(u.phoneNumber)
+    setAvatar(u.avatar ?? '')
+    setStatus(u.status)
+    setRoleId(u.roleId)
+    setPassword('')
+    setModalOpen(true)
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    const cleanEmail = email.trim()
+    const cleanName = name.trim()
+    const cleanPhone = phoneNumber.trim()
+    if (!cleanEmail || !cleanName) {
+      toast.warning('Vui lòng nhập email và họ tên.')
+      return
+    }
+    if (cleanPhone.length < 9 || cleanPhone.length > 15) {
+      toast.warning('Số điện thoại phải từ 9 đến 15 ký tự.')
+      return
+    }
+    if (password.length < 6 || password.length > 100) {
+      toast.warning('Mật khẩu phải từ 6 đến 100 ký tự.')
+      return
+    }
+    if (!roleId) {
+      toast.warning('Vui lòng chọn vai trò.')
+      return
+    }
+
+    const payload = {
+      email: cleanEmail,
+      name: cleanName,
+      phoneNumber: cleanPhone,
+      avatar: avatar.trim() || null,
+      status,
+      password,
+      roleId: Number(roleId)
+    }
+
+    setSaving(true)
+    try {
+      if (editing) {
+        await http.put(`/users/${editing.id}`, payload)
+        toast.success('Đã cập nhật người dùng.')
+      } else {
+        await http.post('/users', payload)
+        toast.success('Đã tạo người dùng mới.')
+      }
+      setModalOpen(false)
+      await fetchUsers()
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Không thể lưu người dùng.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      await http.delete(`/users/${deleteTarget.id}`)
+      toast.success(`Đã xóa người dùng "${deleteTarget.name}".`)
+      setDeleteTarget(null)
+      await fetchUsers()
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Không thể xóa người dùng.'))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white p-4">
+        <p className="text-xs font-semibold text-stone-500">
+          Tổng cộng <span className="font-bold text-stone-900">{totalItems}</span> người dùng
+        </p>
+        <button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-orange-600 px-4 text-xs font-bold text-white shadow-xs transition hover:bg-orange-700"
+        >
+          <Plus className="h-4 w-4" />
+          Thêm người dùng
+        </button>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white">
+        {isLoading ? (
+          <div className="flex min-h-48 items-center justify-center">
+            <Loader2 className="h-6 w-6 animate-spin text-orange-600" />
+          </div>
+        ) : users.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-14 text-center">
+            <Users className="h-9 w-9 text-stone-300" />
+            <p className="text-sm font-semibold text-stone-700">Chưa có người dùng nào</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-stone-100 bg-stone-50/70 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                <tr>
+                  <th className="px-4 py-3">Người dùng</th>
+                  <th className="px-4 py-3">Số điện thoại</th>
+                  <th className="px-4 py-3">Vai trò</th>
+                  <th className="px-4 py-3">Trạng thái</th>
+                  <th className="px-4 py-3 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {users.map((u) => {
+                  const avatarUrl = getValidImageUrl(u.avatar)
+                  return (
+                    <tr key={u.id} className="transition hover:bg-stone-50/60">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          {avatarUrl ? (
+                            <img
+                              src={avatarUrl}
+                              alt={u.name}
+                              className="h-9 w-9 shrink-0 rounded-xl object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-xs font-bold text-orange-700">
+                              {getInitials(u.name)}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-stone-900">{u.name}</p>
+                            <p className="truncate text-xs text-stone-500">{u.email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-stone-600">{u.phoneNumber}</td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-700 ring-1 ring-orange-600/15">
+                          {u.role.name}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${STATUS_BADGES[u.status]}`}
+                        >
+                          {u.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(u)}
+                            className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(u)}
+                            className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-stone-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-stone-100 pb-3">
+              <h2 className="text-base font-extrabold text-stone-900">
+                {editing ? `Cập nhật người dùng #${editing.id}` : 'Thêm người dùng'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-600">Email *</label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-stone-600">
+                    Họ và tên *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-stone-600">
+                    Số điện thoại *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    minLength={9}
+                    maxLength={15}
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-stone-600">
+                    Vai trò *
+                  </label>
+                  <select
+                    required
+                    value={roleId}
+                    onChange={(e) => setRoleId(Number(e.target.value))}
+                    className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                  >
+                    <option value={0} disabled>
+                      Chọn vai trò
+                    </option>
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-stone-600">
+                    Trạng thái *
+                  </label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as UserStatus)}
+                    className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="INACTIVE">INACTIVE</option>
+                    <option value="BLOCKED">BLOCKED</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-600">
+                  Mật khẩu (tối thiểu 6 ký tự{editing ? ', bắt buộc khi cập nhật' : ''}) *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  maxLength={100}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-600">
+                  URL ảnh đại diện (tùy chọn)
+                </label>
+                <input
+                  type="url"
+                  value={avatar}
+                  onChange={(e) => setAvatar(e.target.value)}
+                  placeholder="https://example.com/avatar.jpg"
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="h-9 rounded-xl border border-stone-200 px-4 text-xs font-semibold text-stone-600"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-orange-600 px-4 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  Lưu
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-3xl border border-stone-200 bg-white p-6 shadow-2xl">
+            <h3 className="text-base font-extrabold text-stone-900">Xác nhận xóa</h3>
+            <p className="mt-2 text-sm text-stone-600">
+              Xóa tài khoản <strong>{deleteTarget.email}</strong>?
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="h-9 rounded-xl border border-stone-200 px-4 text-xs font-semibold text-stone-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleDelete()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Xóa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+

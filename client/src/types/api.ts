@@ -275,3 +275,76 @@ export interface DirectUploadRes {
 export interface MessageRes {
   message: string
 }
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'OPTIONS' | 'HEAD'
+
+export interface Permission {
+  id: number
+  name: string
+  description: string
+  module: string
+  path: string
+  method: HttpMethod
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Role {
+  id: number
+  name: string
+  description: string
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RoleDetail extends Role {
+  permissions: Permission[]
+}
+
+export interface AdminUser {
+  id: number
+  email: string
+  name: string
+  phoneNumber: string
+  avatar: string | null
+  status: UserStatus
+  roleId: number
+  createdAt: string
+  updatedAt: string
+  role: {
+    id: number
+    name: string
+  }
+}
+
+export interface Language {
+  id: string
+  name: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GetLanguagesRes {
+  data: Language[]
+  totalItems: number
+}
+
+export interface UpsertSKUPayload {
+  value: string
+  price: number
+  stock: number
+  image: string
+}
+
+export interface UpsertProductPayload {
+  publishedAt: string | null
+  name: string
+  basePrice: number
+  virtualPrice: number
+  brandId: number
+  images: string[]
+  variants: Variant[]
+  categories: number[]
+  skus: UpsertSKUPayload[]
+}

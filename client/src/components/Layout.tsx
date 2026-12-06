@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
   ChevronDown,
-  ExternalLink,
   Globe,
+  LayoutDashboard,
   LogOut,
   Menu,
   PackageCheck,
@@ -18,7 +18,6 @@ import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import { useToast } from '../contexts/ToastContext'
 import { getInitials, getValidImageUrl } from '../lib/format'
-import { API_BASE_URL } from '../lib/http'
 
 export default function Layout() {
   const { user, isAuthenticated, lang, setLang, logout } = useAuth()
@@ -76,6 +75,17 @@ export default function Layout() {
 
   const validAvatar = getValidImageUrl(user?.avatar)
 
+  const canManage = Boolean(
+    user &&
+      (user.role.name === 'ADMIN' ||
+        user.role.name === 'SELLER' ||
+        user.role.permissions.some((p) =>
+          ['/manage-product', '/brands', '/categories', '/users', '/roles', '/permissions', '/languages'].some((prefix) =>
+            p.path.startsWith(prefix)
+          )
+        ))
+  )
+
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
       isActive ? 'bg-orange-50 text-orange-700' : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
@@ -96,7 +106,7 @@ export default function Layout() {
                 Duoc <span className="text-orange-600">Ecom</span>
               </span>
               <span className="hidden text-[10px] font-medium uppercase tracking-wider text-stone-400 sm:block">
-                NestJS Storefront
+                Mua sắm trực tuyến
               </span>
             </div>
           </Link>
@@ -147,9 +157,11 @@ export default function Layout() {
             <NavLink to="/orders" className={navLinkClass}>
               Đơn hàng
             </NavLink>
-            <NavLink to="/upload" className={navLinkClass}>
-              Upload
-            </NavLink>
+            {canManage && (
+              <NavLink to="/admin" className={navLinkClass}>
+                Quản trị
+              </NavLink>
+            )}
           </nav>
 
           {/* Right controls */}
@@ -231,22 +243,24 @@ export default function Layout() {
                         <PackageCheck className="h-4 w-4 text-stone-400" />
                         Đơn mua của tôi
                       </Link>
-                      <Link
-                        to="/upload"
-                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
-                      >
-                        <Upload className="h-4 w-4 text-stone-400" />
-                        Upload ảnh
-                      </Link>
-                      <a
-                        href={`${API_BASE_URL}/api`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
-                      >
-                        <ExternalLink className="h-4 w-4 text-stone-400" />
-                        Swagger API Docs
-                      </a>
+                      {canManage && (
+                        <>
+                          <Link
+                            to="/admin"
+                            className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
+                          >
+                            <LayoutDashboard className="h-4 w-4 text-stone-400" />
+                            Quản trị hệ thống
+                          </Link>
+                          <Link
+                            to="/upload"
+                            className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
+                          >
+                            <Upload className="h-4 w-4 text-stone-400" />
+                            Thư viện tải ảnh
+                          </Link>
+                        </>
+                      )}
                     </div>
                     <div className="border-t border-stone-100 pt-1">
                       <button
@@ -321,17 +335,16 @@ export default function Layout() {
               <NavLink to="/orders" className={navLinkClass}>
                 Đơn hàng
               </NavLink>
-              <NavLink to="/upload" className={navLinkClass}>
-                Upload ảnh
-              </NavLink>
-              <a
-                href={`${API_BASE_URL}/api`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-stone-600 hover:bg-stone-100"
-              >
-                Swagger API <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              {canManage && (
+                <>
+                  <NavLink to="/admin" className={navLinkClass}>
+                    Quản trị
+                  </NavLink>
+                  <NavLink to="/upload" className={navLinkClass}>
+                    Tải ảnh
+                  </NavLink>
+                </>
+              )}
               {!isAuthenticated && (
                 <div className="mt-2 flex gap-2 border-t border-stone-100 pt-3 sm:hidden">
                   <Link
@@ -354,7 +367,7 @@ export default function Layout() {
       </header>
 
       {/* Main Content */}
-      <main className="w-full flex-1">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
         <Outlet />
       </main>
 
@@ -368,7 +381,7 @@ export default function Layout() {
             <div>
               <p className="text-sm font-bold text-stone-900">Duoc Ecom</p>
               <p className="text-xs text-stone-500">
-                Giao diện React + Tailwind kết nối NestJS, Prisma &amp; Redis
+                Nền tảng mua sắm trực tuyến đa cửa hàng, giao hàng toàn quốc.
               </p>
             </div>
           </div>
@@ -382,18 +395,14 @@ export default function Layout() {
             <Link to="/orders" className="transition hover:text-orange-600">
               Đơn hàng
             </Link>
-            <Link to="/upload" className="transition hover:text-orange-600">
-              Upload
+            <Link to="/profile" className="transition hover:text-orange-600">
+              Tài khoản
             </Link>
-            <a
-              href={`${API_BASE_URL}/api`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-orange-600 transition hover:text-orange-700"
-            >
-              Swagger API
-              <ExternalLink className="h-3 w-3" />
-            </a>
+            {canManage && (
+              <Link to="/admin" className="font-semibold text-orange-600 transition hover:text-orange-700">
+                Quản trị
+              </Link>
+            )}
           </div>
         </div>
       </footer>

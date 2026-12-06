@@ -51,8 +51,8 @@ export const GetProductsQuerySchema = z.object({
       return value
     }, z.array(z.coerce.number().int().positive()))
     .optional(),
-  minPrice: z.coerce.number().positive().optional(),
-  maxPrice: z.coerce.number().positive().optional(),
+  minPrice: z.coerce.number().nonnegative().optional(),
+  maxPrice: z.coerce.number().nonnegative().optional(),
   createdById: z.coerce.number().int().positive().optional(),
   orderBy: z.enum([OrderBy.Asc, OrderBy.Desc]).default(OrderBy.Desc),
   sortBy: z.enum([SortBy.CreatedAt, SortBy.Price, SortBy.Sale]).default(SortBy.CreatedAt),
@@ -62,7 +62,12 @@ export const GetProductsQuerySchema = z.object({
  * Dành cho Admin và Seller
  */
 export const GetManageProductsQuerySchema = GetProductsQuerySchema.extend({
-  isPublic: z.preprocess((value) => value === 'true', z.boolean()).optional(),
+  isPublic: z.preprocess((value) => {
+    if (value === undefined || value === '') return undefined
+    if (value === 'true' || value === true) return true
+    if (value === 'false' || value === false) return false
+    return value
+  }, z.boolean().optional()),
   createdById: z.coerce.number().int().positive(),
 })
 

@@ -28,6 +28,8 @@ export const GetUserProfileResSchema = UserSchema.omit({
   password: true,
   totpSecret: true,
 }).extend({
+  name: z.string().max(500),
+  phoneNumber: z.string().max(50),
   role: RoleSchema.pick({
     id: true,
     name: true,
@@ -50,6 +52,9 @@ export const GetUserProfileResSchema = UserSchema.omit({
 export const UpdateProfileResSchema = UserSchema.omit({
   password: true,
   totpSecret: true,
+}).extend({
+  name: z.string().max(500),
+  phoneNumber: z.string().max(50),
 })
 
 export type UserType = z.infer<typeof UserSchema>

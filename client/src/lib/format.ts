@@ -89,14 +89,32 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
   'Error.ConfirmPasswordNotMatch': 'Mật khẩu xác nhận không khớp.',
   'Error.UnauthorizedAccess': 'Phiên đăng nhập không hợp lệ hoặc bạn không có quyền truy cập.',
   'Error.InvalidAccessToken': 'Phiên đăng nhập đã hết hạn.',
+  'Error.MissingAccessToken': 'Bạn cần đăng nhập để thực hiện thao tác này.',
   'Error.RefreshTokenAlreadyUsed': 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-  'Error.SKUNotFound': 'Phiên bản sản phẩm (SKU) không tồn tại.',
-  'Error.OutOfStock': 'Sản phẩm không đủ tồn kho.',
+  'Error.FailedToGetGoogleUserInfo': 'Không thể lấy thông tin tài khoản Google.',
+  'Error.SKU.NotFound': 'Phiên bản sản phẩm (SKU) không tồn tại.',
+  'Error.SKU.OutOfStock': 'Sản phẩm không đủ tồn kho.',
+  'Error.OutOfStockSKU': 'Sản phẩm không đủ tồn kho.',
+  'Error.Product.NotFound': 'Không tìm thấy sản phẩm.',
   'Error.ProductNotFound': 'Không tìm thấy sản phẩm.',
-  'Error.CartItemNotFound': 'Không tìm thấy sản phẩm trong giỏ hàng.',
+  'Error.CartItem.NotFound': 'Không tìm thấy sản phẩm trong giỏ hàng.',
+  'Error.NotFoundCartItem': 'Không tìm thấy sản phẩm trong giỏ hàng.',
+  'Error.CartItem.InvalidQuantity': 'Số lượng vượt quá tồn kho hiện có.',
   'Error.OrderNotFound': 'Không tìm thấy đơn hàng.',
   'Error.CannotCancelOrder': 'Chỉ có thể hủy đơn hàng ở trạng thái Chờ thanh toán.',
-  'Error.NotFoundRecord': 'Không tìm thấy dữ liệu yêu cầu.'
+  'Error.SKUNotBelongToShop': 'Sản phẩm không thuộc cửa hàng đã chọn.',
+  'Error.VersionConflict': 'Dữ liệu tồn kho vừa thay đổi, vui lòng thử lại.',
+  'Error.NotFound': 'Không tìm thấy dữ liệu yêu cầu.',
+  'Error.UserAlreadyExists': 'Email người dùng đã tồn tại.',
+  'Error.RoleNotFound': 'Vai trò không tồn tại.',
+  'Error.CannotUpdateOrDeleteYourself': 'Không thể tự cập nhật hoặc xóa tài khoản của chính mình.',
+  'Error.CannotUpdateAdminUser': 'Không có quyền cập nhật tài khoản Quản trị viên.',
+  'Error.CannotDeleteAdminUser': 'Không có quyền xóa tài khoản Quản trị viên.',
+  'Error.CannotSetAdminRoleToUser': 'Không có quyền gán vai trò Quản trị viên.',
+  'Error.RoleAlreadyExists': 'Tên vai trò đã tồn tại.',
+  'Error.ProhibitedActionOnBaseRole': 'Không thể chỉnh sửa hoặc xóa vai trò mặc định của hệ thống.',
+  'Error.PermissionAlreadyExists': 'Phân quyền này (path + method) đã tồn tại.',
+  'Error.LanguageAlreadyExists': 'Mã ngôn ngữ đã tồn tại.'
 }
 
 function translateMessage(msg: string): string {
@@ -145,20 +163,25 @@ export function parseApiError(error: unknown, fallback = 'Đã xảy ra lỗi. V
 
   if (Array.isArray(msg) && msg.length > 0) {
     const rawCodes: string[] = []
-    const lines = msg
-      .map((item) => {
-        if (typeof item === 'string') {
-          rawCodes.push(item)
-          return translateMessage(item)
-        }
-        if (item && typeof item === 'object' && item.message) {
-          rawCodes.push(item.message)
-          const text = translateMessage(item.message)
-          return item.path ? `${item.path}: ${text}` : text
-        }
-        return ''
-      })
-      .filter(Boolean)
+    const lines = Array.from(
+      new Set(
+        msg
+          .map((item) => {
+            if (typeof item === 'string') {
+              rawCodes.push(item)
+              return translateMessage(item)
+            }
+            if (item && typeof item === 'object' && item.message) {
+              rawCodes.push(item.message)
+              const text = translateMessage(item.message)
+              if (KNOWN_ERROR_MESSAGES[item.message]) return text
+              return item.path ? `${item.path}: ${text}` : text
+            }
+            return ''
+          })
+          .filter(Boolean)
+      )
+    )
     if (lines.length > 0) {
       return { message: lines.join(' · '), rawCodes, status }
     }

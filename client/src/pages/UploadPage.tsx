@@ -88,7 +88,7 @@ export default function UploadPage() {
       return
     }
     if (mode === 'direct' && !isAuthenticated) {
-      toast.info('Chế độ Upload trực tiếp yêu cầu đăng nhập.')
+      toast.info('Chế độ Upload qua máy chủ (Multipart) yêu cầu đăng nhập.')
       return
     }
 
@@ -172,7 +172,7 @@ export default function UploadPage() {
               : 'bg-stone-50 text-stone-700 hover:bg-stone-100'
           }`}
         >
-          <span className="text-sm font-bold">Tải trực tiếp (Presigned URL)</span>
+          <span className="text-sm font-bold">Presigned URL (Trực tiếp lên S3)</span>
           <span className={`text-xs ${mode === 'presigned' ? 'text-orange-100' : 'text-stone-500'}`}>
             Tải trực tiếp lên lưu trữ đám mây (nhanh, không cần đăng nhập)
           </span>
@@ -188,7 +188,7 @@ export default function UploadPage() {
           }`}
         >
           <span className="flex items-center gap-1.5 text-sm font-bold">
-            Tải qua máy chủ (Multipart)
+            Qua máy chủ (Multipart)
             {!isAuthenticated && <Lock className="h-3.5 w-3.5 opacity-80" />}
           </span>
           <span className={`text-xs ${mode === 'direct' ? 'text-orange-100' : 'text-stone-500'}`}>
@@ -203,7 +203,7 @@ export default function UploadPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-stone-50 p-4 text-sm text-stone-700 ring-1 ring-stone-200">
             <span className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-orange-600" />
-              Bạn cần đăng nhập để sử dụng chế độ Upload trực tiếp.
+              Bạn cần đăng nhập để sử dụng chế độ Upload qua máy chủ (Multipart).
             </span>
             <Link
               to="/login?redirect=%2Fupload"

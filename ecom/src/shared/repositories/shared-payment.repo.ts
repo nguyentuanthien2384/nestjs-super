@@ -25,13 +25,30 @@ export class SharedPaymentRepository {
     if (!payment) {
       throw Error('Payment not found')
     }
-    const { orders } = payment
-    const productSKUSnapshots = orders.map((order) => order.items).flat()
+    if (payment.status !== PaymentStatus.PENDING) {
+      return
+    }
+    const pendingOrders = payment.orders.filter(
+      (order) => order.status === OrderStatus.PENDING_PAYMENT && order.deletedAt === null,
+    )
+    if (pendingOrders.length === 0) {
+      await this.prismaService.payment.updateMany({
+        where: {
+          id: paymentId,
+          status: PaymentStatus.PENDING,
+        },
+        data: {
+          status: PaymentStatus.FAILED,
+        },
+      })
+      return
+    }
+    const productSKUSnapshots = pendingOrders.map((order) => order.items).flat()
     await this.prismaService.$transaction(async (tx) => {
       const updateOrder$ = tx.order.updateMany({
         where: {
           id: {
-            in: orders.map((order) => order.id),
+            in: pendingOrders.map((order) => order.id),
           },
           status: OrderStatus.PENDING_PAYMENT,
           deletedAt: null,
@@ -45,7 +62,7 @@ export class SharedPaymentRepository {
         productSKUSnapshots
           .filter((item) => item.skuId)
           .map((item) =>
-            tx.sKU.update({
+            tx.sKU.updateMany({
               where: {
                 id: item.skuId as number,
               },

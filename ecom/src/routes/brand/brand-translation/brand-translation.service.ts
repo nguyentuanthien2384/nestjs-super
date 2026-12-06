@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common'
 import { NotFoundRecordException } from 'src/shared/error'
-import { isNotFoundPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
+import {
+  isForeignKeyConstraintPrismaError,
+  isNotFoundPrismaError,
+  isUniqueConstraintPrismaError,
+} from 'src/shared/helpers'
 import { BrandTranslationRepo } from 'src/routes/brand/brand-translation/brand-translation.repo'
 import { BrandTranslationAlreadyExistsException } from 'src/routes/brand/brand-translation/brand-translation.error'
 import {
@@ -30,6 +34,9 @@ export class BrandTranslationService {
       if (isUniqueConstraintPrismaError(error)) {
         throw BrandTranslationAlreadyExistsException
       }
+      if (isForeignKeyConstraintPrismaError(error)) {
+        throw NotFoundRecordException
+      }
       throw error
     }
   }
@@ -46,7 +53,7 @@ export class BrandTranslationService {
       if (isUniqueConstraintPrismaError(error)) {
         throw BrandTranslationAlreadyExistsException
       }
-      if (isNotFoundPrismaError(error)) {
+      if (isNotFoundPrismaError(error) || isForeignKeyConstraintPrismaError(error)) {
         throw NotFoundRecordException
       }
       throw error

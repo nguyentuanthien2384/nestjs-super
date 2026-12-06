@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { CheckCircle2, Loader2, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
 import Pagination from '../Pagination'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { getApiErrorMessage, getInitials, getValidImageUrl } from '../../lib/format'
 import http from '../../lib/http'
@@ -13,6 +14,7 @@ const STATUS_BADGES: Record<UserStatus, string> = {
 }
 
 export default function UsersAdminTab() {
+  const { user: currentUser } = useAuth()
   const toast = useToast()
 
   const [users, setUsers] = useState<AdminUser[]>([])
@@ -35,6 +37,7 @@ export default function UsersAdminTab() {
 
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [failedAvatars, setFailedAvatars] = useState<Record<number, boolean>>({})
 
   const fetchUsers = useCallback(async () => {
     setIsLoading(true)
@@ -112,8 +115,12 @@ export default function UsersAdminTab() {
       toast.warning('Số điện thoại phải từ 9 đến 15 ký tự.')
       return
     }
-    if (password.length < 6 || password.length > 100) {
+    if (!editing && (password.length < 6 || password.length > 100)) {
       toast.warning('Mật khẩu phải từ 6 đến 100 ký tự.')
+      return
+    }
+    if (editing && password && (password.length < 6 || password.length > 100)) {
+      toast.warning('Mật khẩu mới phải từ 6 đến 100 ký tự.')
       return
     }
     if (!roleId) {
@@ -121,23 +128,25 @@ export default function UsersAdminTab() {
       return
     }
 
-    const payload = {
+    const basePayload = {
       email: cleanEmail,
       name: cleanName,
       phoneNumber: cleanPhone,
       avatar: avatar.trim() || null,
       status,
-      password,
       roleId: Number(roleId)
     }
 
     setSaving(true)
     try {
       if (editing) {
-        await http.put(`/users/${editing.id}`, payload)
+        await http.put(
+          `/users/${editing.id}`,
+          password ? { ...basePayload, password } : basePayload
+        )
         toast.success('Đã cập nhật người dùng.')
       } else {
-        await http.post('/users', payload)
+        await http.post('/users', { ...basePayload, password })
         toast.success('Đã tạo người dùng mới.')
       }
       setModalOpen(false)
@@ -156,7 +165,11 @@ export default function UsersAdminTab() {
       await http.delete(`/users/${deleteTarget.id}`)
       toast.success(`Đã xóa người dùng "${deleteTarget.name}".`)
       setDeleteTarget(null)
-      await fetchUsers()
+      if (users.length === 1 && page > 1) {
+        setPage((p) => p - 1)
+      } else {
+        await fetchUsers()
+      }
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể xóa người dùng.'))
     } finally {
@@ -205,14 +218,18 @@ export default function UsersAdminTab() {
               <tbody className="divide-y divide-stone-100">
                 {users.map((u) => {
                   const avatarUrl = getValidImageUrl(u.avatar)
+                  const isSelf = currentUser?.id === u.id
                   return (
                     <tr key={u.id} className="transition hover:bg-stone-50/60">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          {avatarUrl ? (
+                          {avatarUrl && !failedAvatars[u.id] ? (
                             <img
                               src={avatarUrl}
                               alt={u.name}
+                              onError={() =>
+                                setFailedAvatars((prev) => ({ ...prev, [u.id]: true }))
+                              }
                               className="h-9 w-9 shrink-0 rounded-xl object-cover"
                             />
                           ) : (
@@ -243,15 +260,19 @@ export default function UsersAdminTab() {
                         <div className="flex justify-end gap-1.5">
                           <button
                             type="button"
+                            disabled={isSelf}
+                            title={isSelf ? 'Không thể tự sửa tài khoản đang đăng nhập' : 'Chỉnh sửa'}
                             onClick={() => openEdit(u)}
-                            className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600"
+                            className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600 disabled:cursor-not-allowed disabled:opacity-35"
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
+                            disabled={isSelf}
+                            title={isSelf ? 'Không thể tự xóa tài khoản đang đăng nhập' : 'Xóa'}
                             onClick={() => setDeleteTarget(u)}
-                            className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
+                            className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-35"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -366,16 +387,16 @@ export default function UsersAdminTab() {
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-stone-600">
-                  Mật khẩu (tối thiểu 6 ký tự{editing ? ', bắt buộc khi cập nhật' : ''}) *
+                  Mật khẩu (tối thiểu 6 ký tự{editing ? ', để trống nếu giữ nguyên' : ' *'})
                 </label>
                 <input
                   type="password"
-                  required
+                  required={!editing}
                   minLength={6}
                   maxLength={100}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder={editing ? 'Để trống nếu không đổi' : '••••••••'}
                   className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
                 />
               </div>

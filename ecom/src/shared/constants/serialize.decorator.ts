@@ -37,8 +37,17 @@ export function SerializeAll(excludeMethods: string[] = []) {
     methodNames.forEach((methodName) => {
       const originalMethod = prototype[methodName]
 
-      prototype[methodName] = async function (...args: any[]) {
-        const result = await originalMethod.apply(this, args)
+      prototype[methodName] = function (...args: any[]) {
+        const result = originalMethod.apply(this, args)
+
+        if (result && typeof result.then === 'function') {
+          return result.then((resolved: any) => {
+            if (resolved === null || resolved === undefined) {
+              return resolved
+            }
+            return JSON.parse(JSON.stringify(resolved))
+          })
+        }
 
         if (result === null || result === undefined) {
           return result

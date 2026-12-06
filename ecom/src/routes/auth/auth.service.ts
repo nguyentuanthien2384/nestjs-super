@@ -15,7 +15,7 @@ import { HashingService } from 'src/shared/services/hashing.service'
 import { TokenService } from 'src/shared/services/token.service'
 import ms from 'ms'
 import envConfig from 'src/shared/config'
-import { TypeOfVerificationCode, TypeOfVerificationCodeType } from 'src/shared/constants/auth.constant'
+import { TypeOfVerificationCode, TypeOfVerificationCodeType, UserStatus } from 'src/shared/constants/auth.constant'
 import { EmailService } from 'src/shared/services/email.service'
 import { AccessTokenPayloadCreate } from 'src/shared/types/jwt.type'
 import {
@@ -110,7 +110,12 @@ export class AuthService {
     if (body.type === TypeOfVerificationCode.REGISTER && user) {
       throw EmailAlreadyExistsException
     }
-    if (body.type === TypeOfVerificationCode.FORGOT_PASSWORD && !user) {
+    if (
+      (body.type === TypeOfVerificationCode.FORGOT_PASSWORD ||
+        body.type === TypeOfVerificationCode.LOGIN ||
+        body.type === TypeOfVerificationCode.DISABLE_2FA) &&
+      !user
+    ) {
       throw EmailNotFoundException
     }
     // 2. Tạo mã OTP
@@ -140,6 +145,9 @@ export class AuthService {
     if (!user) {
       throw EmailNotFoundException
     }
+    if (user.status === UserStatus.BLOCKED) {
+      throw UnauthorizedAccessException
+    }
 
     const isPasswordMatch = await this.hashingService.compare(body.password, user.password)
     if (!isPasswordMatch) {
@@ -168,6 +176,12 @@ export class AuthService {
           email: user.email,
           type: TypeOfVerificationCode.LOGIN,
           code: body.code,
+        })
+        await this.authRepository.deleteVerificationCode({
+          email_type: {
+            email: user.email,
+            type: TypeOfVerificationCode.LOGIN,
+          },
         })
       }
     }
@@ -284,6 +298,9 @@ export class AuthService {
     if (!user) {
       throw EmailNotFoundException
     }
+    if (user.status === UserStatus.BLOCKED) {
+      throw UnauthorizedAccessException
+    }
     //2. Kiểm tra mã OTP có hợp lệ không
     await this.validateVerificationCode({
       email,
@@ -320,6 +337,9 @@ export class AuthService {
     if (!user) {
       throw EmailNotFoundException
     }
+    if (user.status === UserStatus.BLOCKED) {
+      throw UnauthorizedAccessException
+    }
     if (user.totpSecret) {
       throw TOTPAlreadyEnabledException
     }
@@ -341,6 +361,9 @@ export class AuthService {
     if (!user) {
       throw EmailNotFoundException
     }
+    if (user.status === UserStatus.BLOCKED) {
+      throw UnauthorizedAccessException
+    }
     if (!user.totpSecret) {
       throw TOTPNotEnabledException
     }
@@ -361,6 +384,12 @@ export class AuthService {
         email: user.email,
         type: TypeOfVerificationCode.DISABLE_2FA,
         code,
+      })
+      await this.authRepository.deleteVerificationCode({
+        email_type: {
+          email: user.email,
+          type: TypeOfVerificationCode.DISABLE_2FA,
+        },
       })
     }
 

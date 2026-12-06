@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   ArrowRight,
@@ -20,17 +20,18 @@ import ProductImage from '../components/ProductImage'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import { useToast } from '../contexts/ToastContext'
-import { formatCurrency, getApiErrorMessage, getLocalizedProductName } from '../lib/format'
+import { formatCurrency, getApiErrorMessage, getLocalizedProductName, getValidImageUrl } from '../lib/format'
 import http from '../lib/http'
 import type { CreateOrderRes, CreateOrderShopPayload } from '../types/api'
 
 export default function CartPage() {
   const { user, lang } = useAuth()
-  const { groups, isLoading, fetchCart, updateCartItem, removeCartItems } = useCart()
+  const { groups, isLoading, error, fetchCart, updateCartItem, removeCartItems } = useCart()
   const toast = useToast()
   const navigate = useNavigate()
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const hasInitializedSelectionRef = useRef(false)
   const [busyItemId, setBusyItemId] = useState<number | null>(null)
   const [isDeletingBulk, setIsDeletingBulk] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -59,13 +60,20 @@ export default function CartPage() {
     [groups]
   )
 
-  // Keep selectedIds synced with existing items (auto-remove deleted ids)
+  // Keep selectedIds synced with existing items (auto-select only on initial load)
   useEffect(() => {
+    if (allItemIds.length === 0) {
+      hasInitializedSelectionRef.current = false
+      setSelectedIds(new Set())
+      return
+    }
     const validSet = new Set(allItemIds)
+    if (!hasInitializedSelectionRef.current) {
+      hasInitializedSelectionRef.current = true
+      setSelectedIds(new Set(allItemIds))
+      return
+    }
     setSelectedIds((prev) => {
-      if (prev.size === 0 && allItemIds.length > 0) {
-        return new Set(allItemIds)
-      }
       const next = new Set<number>()
       for (const id of prev) {
         if (validSet.has(id)) next.add(id)
@@ -247,6 +255,17 @@ export default function CartPage() {
           <Loader2 className="h-7 w-7 animate-spin text-orange-600" />
           <p className="text-sm text-stone-500">Đang tải giỏ hàng…</p>
         </div>
+      ) : error && groups.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-red-200 bg-white px-6 py-14 text-center">
+          <p className="text-sm font-medium text-red-700">{error}</p>
+          <button
+            type="button"
+            onClick={() => void fetchCart()}
+            className="rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
+          >
+            Thử lại
+          </button>
+        </div>
       ) : groups.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-4 rounded-3xl border border-stone-200/80 bg-white px-6 py-16 text-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-50 text-orange-500">
@@ -330,7 +349,7 @@ export default function CartPage() {
                         item.sku.product.productTranslations,
                         lang
                       )
-                      const thumb = item.sku.image || item.sku.product.images[0]
+                      const thumb = getValidImageUrl(item.sku.image) ?? item.sku.product.images[0]
                       const lineTotal = item.sku.price * item.quantity
 
                       return (

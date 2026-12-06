@@ -6,7 +6,9 @@ import {
   Globe,
   KeyRound,
   LayoutDashboard,
+  Loader2,
   Package,
+  RefreshCw,
   Shield,
   ShieldAlert,
   Tag,
@@ -49,7 +51,7 @@ const ALL_TABS: TabDef[] = [
 ]
 
 export default function AdminPage() {
-  const { user } = useAuth()
+  const { user, isAuthenticated, isLoading, refreshProfile } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const visibleTabs = useMemo(() => {
@@ -74,6 +76,34 @@ export default function AdminPage() {
     const next = new URLSearchParams(searchParams)
     next.set('tab', key)
     setSearchParams(next)
+  }
+
+  if (isLoading && !user) {
+    return (
+      <div className="flex min-h-[55vh] flex-col items-center justify-center gap-3 rounded-3xl border border-stone-200/80 bg-white">
+        <Loader2 className="h-7 w-7 animate-spin text-orange-600" />
+        <p className="text-sm text-stone-500">Đang tải thông tin quyền truy cập…</p>
+      </div>
+    )
+  }
+
+  if (isAuthenticated && !user) {
+    return (
+      <div className="flex min-h-[55vh] flex-col items-center justify-center rounded-3xl border border-stone-200/80 bg-white px-6 py-16 text-center">
+        <p className="text-base font-bold text-stone-900">Không thể tải thông tin tài khoản</p>
+        <p className="mt-1 text-sm text-stone-500">
+          Vui lòng thử tải lại để xác minh quyền truy cập quản trị.
+        </p>
+        <button
+          type="button"
+          onClick={() => void refreshProfile()}
+          className="mt-5 inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-orange-700"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Thử lại
+        </button>
+      </div>
+    )
   }
 
   if (!activeTab) {

@@ -13,7 +13,7 @@ async function bootstrap() {
   app.useLogger(app.get(Logger))
   app.set('trust proxy', 'loopback') // Trust requests from the loopback address
   app.enableCors()
-  app.use(helmet())
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
   // app.useGlobalInterceptors(new LoggingInterceptor())
 
   const config = new DocumentBuilder()
@@ -25,6 +25,7 @@ async function bootstrap() {
       {
         name: 'authorization',
         type: 'apiKey',
+        in: 'header',
       },
       'payment-api-key',
     )

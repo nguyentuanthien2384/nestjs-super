@@ -27,6 +27,9 @@ export class UserRepo {
         include: {
           role: true,
         },
+        orderBy: {
+          id: 'desc',
+        },
       }),
     ])
     return {

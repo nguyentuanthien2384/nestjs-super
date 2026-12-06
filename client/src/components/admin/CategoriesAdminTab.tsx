@@ -25,7 +25,9 @@ export default function CategoriesAdminTab() {
   const fetchCategories = useCallback(async () => {
     setIsLoading(true)
     try {
-      const res = await http.get<GetCategoriesRes>('/categories')
+      const res = await http.get<GetCategoriesRes>('/categories', {
+        params: { all: true }
+      })
       setCategories(res.data.data)
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể tải danh sách danh mục.'))

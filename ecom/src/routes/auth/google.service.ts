@@ -56,13 +56,18 @@ export class GoogleService {
       } catch (error) {
         console.error('Error parsing state', error)
       }
-      // 2. Dùng code để lấy token
-      const { tokens } = await this.oauth2Client.getToken(code)
-      this.oauth2Client.setCredentials(tokens)
+      // 2. Dùng code để lấy token (khởi tạo OAuth2Client mới cho mỗi request để tránh race condition)
+      const oauth2Client = new google.auth.OAuth2(
+        envConfig.GOOGLE_CLIENT_ID,
+        envConfig.GOOGLE_CLIENT_SECRET,
+        envConfig.GOOGLE_REDIRECT_URI,
+      )
+      const { tokens } = await oauth2Client.getToken(code)
+      oauth2Client.setCredentials(tokens)
 
       // 3. Lấy thông tin google user
       const oauth2 = google.oauth2({
-        auth: this.oauth2Client,
+        auth: oauth2Client,
         version: 'v2',
       })
       const { data } = await oauth2.userinfo.get()
@@ -80,7 +85,7 @@ export class GoogleService {
         const hashedPassword = await this.hashingService.hash(randomPassword)
         user = await this.authRepository.createUserInclueRole({
           email: data.email,
-          name: data.name ?? '',
+          name: data.name?.trim() || data.email.split('@')[0],
           password: hashedPassword,
           roleId: clientRoleId,
           phoneNumber: '',

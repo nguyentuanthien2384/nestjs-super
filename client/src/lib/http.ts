@@ -9,7 +9,8 @@ const SKIP_REFRESH_PATHS = [
   '/auth/register',
   '/auth/refresh-token',
   '/auth/forgot-password',
-  '/auth/otp'
+  '/auth/otp',
+  '/auth/logout'
 ]
 
 function serializeParams(params: Record<string, unknown>): string {

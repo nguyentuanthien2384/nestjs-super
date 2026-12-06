@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { ConflictException, Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import {
   InvalidQuantityException,
@@ -17,7 +17,7 @@ import {
 } from 'src/routes/cart/cart.model'
 import { ALL_LANGUAGE_CODE } from 'src/shared/constants/other.constant'
 import { SerializeAll } from 'src/shared/constants/serialize.decorator'
-import { isNotFoundPrismaError } from 'src/shared/helpers'
+import { isNotFoundPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
 import { SKUSchemaType } from 'src/shared/models/shared-sku.model'
 import { PrismaService } from 'src/shared/services/prisma.service'
 
@@ -92,6 +92,7 @@ export class CartRepo {
       where: {
         userId,
         sku: {
+          deletedAt: null,
           product: {
             deletedAt: null,
             publishedAt: {
@@ -164,12 +165,13 @@ export class CartRepo {
       JOIN "SKU" ON "CartItem"."skuId" = "SKU"."id"
       JOIN "Product" ON "SKU"."productId" = "Product"."id"
       WHERE "CartItem"."userId" = ${userId}
+        AND "SKU"."deletedAt" IS NULL
         AND "Product"."deletedAt" IS NULL
         AND "Product"."publishedAt" IS NOT NULL
         AND "Product"."publishedAt" <= NOW()
       GROUP BY "Product"."createdById"
     `
-    const data$ = await this.prismaService.$queryRaw<CartItemDetailType[]>`
+    const data$ = this.prismaService.$queryRaw<CartItemDetailType[]>`
      SELECT
        "Product"."createdById",
        json_agg(
@@ -178,8 +180,8 @@ export class CartRepo {
            'quantity', "CartItem"."quantity",
            'skuId', "CartItem"."skuId",
            'userId', "CartItem"."userId",
-           'createdAt', "CartItem"."createdAt",
-           'updatedAt', "CartItem"."updatedAt",
+           'createdAt', to_char("CartItem"."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+           'updatedAt', to_char("CartItem"."updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
            'sku', jsonb_build_object(
              'id', "SKU"."id",
               'value', "SKU"."value",
@@ -189,7 +191,7 @@ export class CartRepo {
               'productId', "SKU"."productId",
               'product', jsonb_build_object(
                 'id', "Product"."id",
-                'publishedAt', "Product"."publishedAt",
+                'publishedAt', CASE WHEN "Product"."publishedAt" IS NOT NULL THEN to_char("Product"."publishedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE NULL END,
                 'name', "Product"."name",
                 'basePrice', "Product"."basePrice",
                 'virtualPrice', "Product"."virtualPrice",
@@ -223,11 +225,9 @@ export class CartRepo {
      FROM "CartItem"
      JOIN "SKU" ON "CartItem"."skuId" = "SKU"."id"
      JOIN "Product" ON "SKU"."productId" = "Product"."id"
-     LEFT JOIN "ProductTranslation" ON "Product"."id" = "ProductTranslation"."productId"
-       AND "ProductTranslation"."deletedAt" IS NULL
-       ${languageId === ALL_LANGUAGE_CODE ? Prisma.sql`` : Prisma.sql`AND "ProductTranslation"."languageId" = ${languageId}`}
      LEFT JOIN "User" ON "Product"."createdById" = "User"."id"
      WHERE "CartItem"."userId" = ${userId}
+        AND "SKU"."deletedAt" IS NULL
         AND "Product"."deletedAt" IS NULL
         AND "Product"."publishedAt" IS NOT NULL
         AND "Product"."publishedAt" <= NOW()
@@ -304,6 +304,9 @@ export class CartRepo {
       .catch((error) => {
         if (isNotFoundPrismaError(error)) {
           throw NotFoundCartItemException
+        }
+        if (isUniqueConstraintPrismaError(error)) {
+          throw new ConflictException('SKU already exists in cart')
         }
         throw error
       }) as any

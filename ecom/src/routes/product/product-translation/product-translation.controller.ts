@@ -9,6 +9,7 @@ import {
 import { ProductTranslationService } from 'src/routes/product/product-translation/product-translation.service'
 import { ActiveUser } from 'src/shared/decorators/active-user.decorator'
 import { MessageResDTO } from 'src/shared/dtos/response.dto'
+import { AccessTokenPayload } from 'src/shared/types/jwt.type'
 
 @Controller('product-translations')
 export class ProductTranslationController {
@@ -22,10 +23,11 @@ export class ProductTranslationController {
 
   @Post()
   @ZodResponse({ type: GetProductTranslationDetailResDTO })
-  create(@Body() body: CreateProductTranslationBodyDTO, @ActiveUser('userId') userId: number) {
+  create(@Body() body: CreateProductTranslationBodyDTO, @ActiveUser() user: AccessTokenPayload) {
     return this.productTranslationService.create({
       data: body,
-      createdById: userId,
+      createdById: user.userId,
+      roleNameRequest: user.roleName,
     })
   }
 
@@ -34,21 +36,23 @@ export class ProductTranslationController {
   update(
     @Body() body: UpdateProductTranslationBodyDTO,
     @Param() params: GetProductTranslationParamsDTO,
-    @ActiveUser('userId') userId: number,
+    @ActiveUser() user: AccessTokenPayload,
   ) {
     return this.productTranslationService.update({
       data: body,
       id: params.productTranslationId,
-      updatedById: userId,
+      updatedById: user.userId,
+      roleNameRequest: user.roleName,
     })
   }
 
   @Delete(':productTranslationId')
   @ZodResponse({ type: MessageResDTO })
-  delete(@Param() params: GetProductTranslationParamsDTO, @ActiveUser('userId') userId: number) {
+  delete(@Param() params: GetProductTranslationParamsDTO, @ActiveUser() user: AccessTokenPayload) {
     return this.productTranslationService.delete({
       id: params.productTranslationId,
-      deletedById: userId,
+      deletedById: user.userId,
+      roleNameRequest: user.roleName,
     })
   }
 }

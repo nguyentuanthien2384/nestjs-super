@@ -113,7 +113,11 @@ export default function PermissionsAdminTab() {
       await http.delete(`/permissions/${deleteTarget.id}`)
       toast.success(`Đã xóa phân quyền "${deleteTarget.name}".`)
       setDeleteTarget(null)
-      await fetchPermissions()
+      if (permissions.length === 1 && page > 1) {
+        setPage((p) => p - 1)
+      } else {
+        await fetchPermissions()
+      }
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể xóa phân quyền.'))
     } finally {

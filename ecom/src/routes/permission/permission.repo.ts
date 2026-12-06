@@ -29,6 +29,9 @@ export class PermissionRepo {
         },
         skip,
         take,
+        orderBy: {
+          id: 'desc',
+        },
       }),
     ])
     return {

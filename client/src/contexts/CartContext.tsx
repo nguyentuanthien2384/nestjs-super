@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { getApiErrorMessage } from '../lib/format'
 import http from '../lib/http'
 import type { CartShopGroup, PaginatedRes } from '../types/api'
 import { useAuth } from './AuthContext'
@@ -8,6 +9,7 @@ interface CartContextValue {
   totalItems: number
   totalQuantity: number
   isLoading: boolean
+  error: string | null
   fetchCart: () => Promise<void>
   addToCart: (skuId: number, quantity: number) => Promise<void>
   updateCartItem: (cartItemId: number, skuId: number, quantity: number) => Promise<void>
@@ -20,20 +22,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, lang } = useAuth()
   const [groups, setGroups] = useState<CartShopGroup[]>([])
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const fetchCart = useCallback(async () => {
     if (!localStorage.getItem('accessToken')) {
       setGroups([])
+      setError(null)
       return
     }
     setIsLoading(true)
+    setError(null)
     try {
       const res = await http.get<PaginatedRes<CartShopGroup>>('/cart', {
         params: { page: 1, limit: 50 }
       })
       setGroups(res.data.data)
-    } catch {
-      // Keep last known state on transient failure; 401 handled globally
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Không thể tải giỏ hàng.'))
     } finally {
       setIsLoading(false)
     }
@@ -44,6 +49,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       void fetchCart()
     } else {
       setGroups([])
+      setError(null)
     }
   }, [isAuthenticated, lang, fetchCart])
 
@@ -91,6 +97,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         totalItems,
         totalQuantity,
         isLoading,
+        error,
         fetchCart,
         addToCart,
         updateCartItem,

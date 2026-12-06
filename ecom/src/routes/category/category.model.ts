@@ -2,12 +2,13 @@ import { CategoryIncludeTranslationSchema, CategorySchema } from 'src/shared/mod
 import { z } from 'zod'
 
 export const GetAllCategoriesResSchema = z.object({
-  data: z.array(CategorySchema),
+  data: z.array(CategoryIncludeTranslationSchema),
   totalItems: z.number(),
 })
 
 export const GetAllCategoriesQuerySchema = z.object({
   parentCategoryId: z.coerce.number().int().positive().optional(),
+  all: z.preprocess((v) => v === 'true' || v === true, z.boolean()).optional(),
 })
 
 export const GetCategoryParamsSchema = z

@@ -74,7 +74,7 @@ function parseVariantDrafts(drafts: VariantDraft[]): Variant[] {
         .map((o) => o.trim())
         .filter(Boolean)
     }))
-    .filter((v) => v.value.length > 0)
+    .filter((v) => v.value.length > 0 && v.options.length > 0)
 }
 
 export default function ProductsAdminTab() {
@@ -91,7 +91,7 @@ export default function ProductsAdminTab() {
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [publicFilter, setPublicFilter] = useState<'all' | 'true' | 'false'>('all')
-  const [selectedSellerId, setSelectedSellerId] = useState<number>(() => user?.id ?? 1)
+  const [selectedSellerId, setSelectedSellerId] = useState<number>(() => user?.id ?? 0)
 
   const [brands, setBrands] = useState<Brand[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -109,6 +109,7 @@ export default function ProductsAdminTab() {
   const [brandId, setBrandId] = useState<number>(0)
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<number[]>([])
   const [isPublished, setIsPublished] = useState(true)
+  const [editingPublishedAt, setEditingPublishedAt] = useState<string | null>(null)
   const [images, setImages] = useState<string[]>([])
   const [imageInput, setImageInput] = useState('')
   const [variantDrafts, setVariantDrafts] = useState<VariantDraft[]>([])
@@ -130,7 +131,7 @@ export default function ProductsAdminTab() {
     let active = true
     Promise.all([
       http.get<PaginatedRes<Brand>>('/brands', { params: { page: 1, limit: 100 } }),
-      http.get<GetCategoriesRes>('/categories')
+      http.get<GetCategoriesRes>('/categories', { params: { all: true } })
     ])
       .then(([bRes, cRes]) => {
         if (!active) return
@@ -209,6 +210,7 @@ export default function ProductsAdminTab() {
     setBrandId(brands[0]?.id ?? 0)
     setSelectedCategoryIds([])
     setIsPublished(true)
+    setEditingPublishedAt(null)
     setImages([])
     setImageInput('')
     setVariantDrafts([])
@@ -232,7 +234,9 @@ export default function ProductsAdminTab() {
       setVirtualPrice(String(p.virtualPrice))
       setBrandId(p.brandId)
       setSelectedCategoryIds(p.categories.map((c) => c.id))
-      setIsPublished(Boolean(p.publishedAt))
+      const currentlyPublic = Boolean(p.publishedAt && new Date(p.publishedAt) <= new Date())
+      setIsPublished(currentlyPublic)
+      setEditingPublishedAt(p.publishedAt)
       setImages(p.images ?? [])
       setImageInput('')
       const drafts: VariantDraft[] = (p.variants ?? []).map((v) => ({
@@ -306,6 +310,25 @@ export default function ProductsAdminTab() {
     }
 
     const cleanVariants = parseVariantDrafts(variantDrafts)
+    const seenVariants = new Set<string>()
+    for (const v of cleanVariants) {
+      const key = v.value.toLowerCase()
+      if (seenVariants.has(key)) {
+        toast.warning(`Tên nhóm biến thể "${v.value}" bị trùng.`)
+        return
+      }
+      seenVariants.add(key)
+      const seenOpts = new Set<string>()
+      for (const opt of v.options) {
+        const optKey = opt.toLowerCase()
+        if (seenOpts.has(optKey)) {
+          toast.warning(`Biến thể "${v.value}" có lựa chọn "${opt}" bị trùng.`)
+          return
+        }
+        seenOpts.add(optKey)
+      }
+    }
+
     const cleanBase = Math.max(0, Number(basePrice) || 0)
     const cleanVirtual = Math.max(0, Number(virtualPrice) || 0)
     const syncedSkus = syncSkusWithVariants(cleanVariants, skus, cleanBase, images[0] ?? '').map(
@@ -317,13 +340,19 @@ export default function ProductsAdminTab() {
       })
     )
 
+    const resolvedPublishedAt = isPublished
+      ? editingPublishedAt && new Date(editingPublishedAt) <= new Date()
+        ? editingPublishedAt
+        : new Date().toISOString()
+      : null
+
     const payload: UpsertProductPayload = {
       name: cleanName,
       basePrice: cleanBase,
       virtualPrice: cleanVirtual,
       brandId: Number(brandId),
       categories: selectedCategoryIds,
-      publishedAt: isPublished ? new Date().toISOString() : null,
+      publishedAt: resolvedPublishedAt,
       images,
       variants: cleanVariants,
       skus: syncedSkus
@@ -354,7 +383,11 @@ export default function ProductsAdminTab() {
       await http.delete(`/manage-product/products/${deleteTarget.id}`)
       toast.success(`Đã xóa sản phẩm "${deleteTarget.name}".`)
       setDeleteTarget(null)
-      await fetchProducts()
+      if (products.length === 1 && page > 1) {
+        setPage((p) => p - 1)
+      } else {
+        await fetchProducts()
+      }
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể xóa sản phẩm.'))
     } finally {
@@ -470,7 +503,9 @@ export default function ProductsAdminTab() {
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {products.map((product) => {
-                  const isPublic = Boolean(product.publishedAt)
+                  const isPublic = Boolean(
+                    product.publishedAt && new Date(product.publishedAt) <= new Date()
+                  )
                   return (
                     <tr key={product.id} className="transition hover:bg-stone-50/60">
                       <td className="px-4 py-3">
@@ -521,13 +556,15 @@ export default function ProductsAdminTab() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
-                          <Link
-                            to={`/products/${product.id}`}
-                            title="Xem trên cửa hàng"
-                            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                          >
-                            <ExternalLink className="h-4 w-4" />
-                          </Link>
+                          {isPublic && (
+                            <Link
+                              to={`/products/${product.id}`}
+                              title="Xem trên cửa hàng"
+                              className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                            </Link>
+                          )}
                           <button
                             type="button"
                             onClick={() => void openEditModal(product.id)}
@@ -691,7 +728,7 @@ export default function ProductsAdminTab() {
                   </label>
                   <div className="flex gap-2">
                     <input
-                      type="url"
+                      type="text"
                       value={imageInput}
                       onChange={(e) => setImageInput(e.target.value)}
                       placeholder="https://example.com/product.jpg"

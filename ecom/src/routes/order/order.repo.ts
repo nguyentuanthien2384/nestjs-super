@@ -37,6 +37,7 @@ export class OrderRepo {
     const take = limit
     const where: Prisma.OrderWhereInput = {
       userId,
+      deletedAt: null,
       status,
     }
 
@@ -91,10 +92,12 @@ export class OrderRepo {
         skuId: true,
       },
     })
-    const skuIds = cartItemsForSKUId.map((cartItem) => cartItem.skuId)
+    const uniqueSortedSkuIds = Array.from(new Set(cartItemsForSKUId.map((cartItem) => cartItem.skuId))).sort(
+      (a, b) => a - b,
+    )
 
-    // Lock tất cả các SKU cần mua
-    const locks = await Promise.all(skuIds.map((skuId) => redlock.acquire([`lock:sku:${skuId}`], 3000))) // Giữ khóa trong 3 giây
+    // Lock tất cả các SKU cần mua theo thứ tự tăng dần để tránh deadlock
+    const locks = await Promise.all(uniqueSortedSkuIds.map((skuId) => redlock.acquire([`lock:sku:${skuId}`], 3000))) // Giữ khóa trong 3 giây
 
     try {
       const [paymentId, orders] = await this.prismaService.$transaction<[number, CreateOrderResType['orders']]>(
@@ -112,7 +115,11 @@ export class OrderRepo {
                 include: {
                   product: {
                     include: {
-                      productTranslations: true,
+                      productTranslations: {
+                        where: {
+                          deletedAt: null,
+                        },
+                      },
                     },
                   },
                 },
@@ -133,9 +140,10 @@ export class OrderRepo {
             throw OutOfStockSKUException
           }
 
-          // 3. Kiểm tra xem tất cả sản phẩm mua có sản phẩm nào bị xóa hay ẩn không
+          // 3. Kiểm tra xem tất cả sản phẩm mua có sản phẩm hoặc SKU nào bị xóa hay ẩn không
           const isExistNotReadyProduct = cartItems.some(
             (item) =>
+              item.sku.deletedAt !== null ||
               item.sku.product.deletedAt !== null ||
               item.sku.product.publishedAt === null ||
               item.sku.product.publishedAt > new Date(),
@@ -155,7 +163,7 @@ export class OrderRepo {
               // Neu đã đến bước này thì cartItem luôn luôn có giá trị
               // Vì chúng ta đã so sánh với allBodyCartItems.length ở trên rồi
               const cartItem = cartItemMap.get(cartItemId)!
-              return item.shopId === cartItem.sku.createdById
+              return item.shopId === cartItem.sku.product.createdById
             })
           })
           if (!isValidShop) {
@@ -171,6 +179,9 @@ export class OrderRepo {
           })
           const orders: CreateOrderResType['orders'] = []
           for (const item of body) {
+            const uniqueProductIds = Array.from(
+              new Set(item.cartItemIds.map((cartItemId) => cartItemMap.get(cartItemId)!.sku.product.id)),
+            )
             const order = await tx.order.create({
               data: {
                 userId,
@@ -202,12 +213,9 @@ export class OrderRepo {
                   }),
                 },
                 products: {
-                  connect: item.cartItemIds.map((cartItemId) => {
-                    const cartItem = cartItemMap.get(cartItemId)!
-                    return {
-                      id: cartItem.sku.product.id,
-                    }
-                  }),
+                  connect: uniqueProductIds.map((productId) => ({
+                    id: productId,
+                  })),
                 },
               },
             })
@@ -277,21 +285,29 @@ export class OrderRepo {
   }
 
   async cancel(userId: number, orderId: number): Promise<CancelOrderResType> {
-    try {
-      const order = await this.prismaService.order.findUniqueOrThrow({
+    return this.prismaService.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
         where: {
           id: orderId,
           userId,
           deletedAt: null,
         },
+        include: {
+          items: true,
+        },
       })
+      if (!order) {
+        throw OrderNotFoundException
+      }
       if (order.status !== OrderStatus.PENDING_PAYMENT) {
         throw CannotCancelOrderException
       }
-      const updatedOrder = await this.prismaService.order.update({
+
+      const { count } = await tx.order.updateMany({
         where: {
           id: orderId,
           userId,
+          status: OrderStatus.PENDING_PAYMENT,
           deletedAt: null,
         },
         data: {
@@ -299,12 +315,51 @@ export class OrderRepo {
           updatedById: userId,
         },
       })
-      return updatedOrder as any
-    } catch (error) {
-      if (isNotFoundPrismaError(error)) {
-        throw OrderNotFoundException
+      if (count === 0) {
+        throw CannotCancelOrderException
       }
-      throw error
-    }
+
+      await Promise.all(
+        order.items
+          .filter((item) => item.skuId !== null)
+          .map((item) =>
+            tx.sKU.updateMany({
+              where: {
+                id: item.skuId as number,
+              },
+              data: {
+                stock: {
+                  increment: item.quantity,
+                },
+              },
+            }),
+          ),
+      )
+
+      const remainingPendingCount = await tx.order.count({
+        where: {
+          paymentId: order.paymentId,
+          status: OrderStatus.PENDING_PAYMENT,
+          deletedAt: null,
+        },
+      })
+      if (remainingPendingCount === 0) {
+        await tx.payment.update({
+          where: {
+            id: order.paymentId,
+          },
+          data: {
+            status: PaymentStatus.FAILED,
+          },
+        })
+      }
+
+      const updatedOrder = await tx.order.findUniqueOrThrow({
+        where: {
+          id: orderId,
+        },
+      })
+      return updatedOrder as any
+    })
   }
 }

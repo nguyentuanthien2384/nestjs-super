@@ -6,6 +6,8 @@ import { getApiErrorMessage } from '../../lib/format'
 import http from '../../lib/http'
 import type { PaginatedRes, Permission, Role, RoleDetail } from '../../types/api'
 
+const BASE_ROLE_NAMES = new Set(['ADMIN', 'CLIENT', 'SELLER'])
+
 export default function RolesAdminTab() {
   const toast = useToast()
 
@@ -149,7 +151,11 @@ export default function RolesAdminTab() {
       await http.delete(`/roles/${deleteTarget.id}`)
       toast.success(`Đã xóa vai trò "${deleteTarget.name}".`)
       setDeleteTarget(null)
-      await fetchRoles()
+      if (roles.length === 1 && page > 1) {
+        setPage((p) => p - 1)
+      } else {
+        await fetchRoles()
+      }
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể xóa vai trò.'))
     } finally {
@@ -196,42 +202,57 @@ export default function RolesAdminTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {roles.map((role) => (
-                  <tr key={role.id} className="transition hover:bg-stone-50/60">
-                    <td className="px-4 py-3 font-mono text-xs text-stone-500">#{role.id}</td>
-                    <td className="px-4 py-3 font-bold text-stone-900">{role.name}</td>
-                    <td className="px-4 py-3 text-xs text-stone-500">{role.description || '—'}</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          role.isActive
-                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20'
-                            : 'bg-stone-100 text-stone-600 ring-1 ring-stone-300'
-                        }`}
-                      >
-                        {role.isActive ? 'Hoạt động' : 'Tạm khóa'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void openEdit(role)}
-                          className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600"
+                {roles.map((role) => {
+                  const isBaseRole = BASE_ROLE_NAMES.has(role.name)
+                  return (
+                    <tr key={role.id} className="transition hover:bg-stone-50/60">
+                      <td className="px-4 py-3 font-mono text-xs text-stone-500">#{role.id}</td>
+                      <td className="px-4 py-3 font-bold text-stone-900">{role.name}</td>
+                      <td className="px-4 py-3 text-xs text-stone-500">{role.description || '—'}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            role.isActive
+                              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20'
+                              : 'bg-stone-100 text-stone-600 ring-1 ring-stone-300'
+                          }`}
                         >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(role)}
-                          className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {role.isActive ? 'Hoạt động' : 'Tạm khóa'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBaseRole}
+                            title={
+                              isBaseRole
+                                ? 'Vai trò mặc định của hệ thống không thể chỉnh sửa qua API'
+                                : 'Chỉnh sửa'
+                            }
+                            onClick={() => void openEdit(role)}
+                            className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBaseRole}
+                            title={
+                              isBaseRole
+                                ? 'Vai trò mặc định của hệ thống không thể xóa'
+                                : 'Xóa'
+                            }
+                            onClick={() => setDeleteTarget(role)}
+                            className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

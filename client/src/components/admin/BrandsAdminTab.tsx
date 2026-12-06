@@ -92,7 +92,11 @@ export default function BrandsAdminTab() {
       await http.delete(`/brands/${deleteTarget.id}`)
       toast.success(`Đã xóa thương hiệu "${deleteTarget.name}" (#${deleteTarget.id}).`)
       setDeleteTarget(null)
-      await fetchBrands()
+      if (brands.length === 1 && page > 1) {
+        setPage((p) => p - 1)
+      } else {
+        await fetchBrands()
+      }
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không thể xóa thương hiệu.'))
     } finally {

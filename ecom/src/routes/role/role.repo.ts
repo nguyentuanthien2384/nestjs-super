@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { BadRequestException, Injectable } from '@nestjs/common'
 import {
   CreateRoleBodyType,
   GetRolesQueryType,
@@ -30,6 +30,9 @@ export class RoleRepo {
         },
         skip,
         take,
+        orderBy: {
+          id: 'desc',
+        },
       }),
     ])
     return {
@@ -87,7 +90,7 @@ export class RoleRepo {
       const deletedPermission = permissions.filter((permission) => permission.deletedAt)
       if (deletedPermission.length > 0) {
         const deletedIds = deletedPermission.map((permission) => permission.id).join(', ')
-        throw new Error(`Permission with id has been deleted: ${deletedIds}`)
+        throw new BadRequestException(`Permission with id has been deleted: ${deletedIds}`)
       }
     }
 

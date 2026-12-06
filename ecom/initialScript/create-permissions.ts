@@ -3,7 +3,7 @@ import { AppModule } from 'src/app.module'
 import { HTTPMethod, RoleName } from 'src/shared/constants/role.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
 
-const SellerModule = ['AUTH', 'MEDIA', 'MANAGE-PRODUCT', 'PRODUCT-TRANSLATION', 'PROFILE', 'CART', 'ORDERS', 'REVIEWS']
+const SellerModule = ['AUTH', 'MEDIA', 'MANAGE-PRODUCT', 'PRODUCT-TRANSLATIONS', 'PROFILE', 'CART', 'ORDERS', 'REVIEWS']
 const ClientModule = ['AUTH', 'MEDIA', 'PROFILE', 'CART', 'ORDERS', 'REVIEWS']
 const prisma = new PrismaService()
 
@@ -17,12 +17,16 @@ async function bootstrap() {
       deletedAt: null,
     },
   })
+  const validMethods = new Set<string>(Object.values(HTTPMethod))
   const availableRoutes: { path: string; method: keyof typeof HTTPMethod; name: string; module: string }[] =
     router.stack
       .map((layer) => {
         if (layer.route) {
           const path = layer.route?.path
           const method = String(layer.route?.stack[0].method).toUpperCase() as keyof typeof HTTPMethod
+          if (!validMethods.has(method) || path === '/{*path}') {
+            return undefined
+          }
           const moduleName = String(path.split('/')[1]).toUpperCase()
           return {
             path,
@@ -95,6 +99,7 @@ async function bootstrap() {
     updateRole(sellerPermissionIds, RoleName.Seller),
     updateRole(clientPermissionIds, RoleName.Client),
   ])
+  await prisma.$disconnect()
   process.exit(0)
 }
 

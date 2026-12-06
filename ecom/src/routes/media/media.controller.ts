@@ -53,7 +53,13 @@ export class MediaController {
   @Get('static/:filename')
   @IsPublic()
   serveFile(@Param('filename') filename: string, @Res() res: Response) {
-    return res.sendFile(path.resolve(UPLOAD_DIR, filename), (error) => {
+    const baseDir = path.resolve(UPLOAD_DIR)
+    const targetPath = path.resolve(baseDir, filename)
+    if (!targetPath.startsWith(baseDir + path.sep)) {
+      const notfound = new NotFoundException('File not found')
+      return res.status(notfound.getStatus()).json(notfound.getResponse())
+    }
+    return res.sendFile(targetPath, (error) => {
       if (error) {
         const notfound = new NotFoundException('File not found')
         res.status(notfound.getStatus()).json(notfound.getResponse())

@@ -22,6 +22,35 @@ export class ProductTranslationRepo {
     }) as any
   }
 
+  findProductOwnerId(productId: number): Promise<{ createdById: number } | null> {
+    return this.prismaService.product.findUnique({
+      where: {
+        id: productId,
+        deletedAt: null,
+      },
+      select: {
+        createdById: true,
+      },
+    })
+  }
+
+  findTranslationWithOwner(id: number): Promise<{ id: number; product: { createdById: number } } | null> {
+    return this.prismaService.productTranslation.findUnique({
+      where: {
+        id,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        product: {
+          select: {
+            createdById: true,
+          },
+        },
+      },
+    })
+  }
+
   create({
     createdById,
     data,

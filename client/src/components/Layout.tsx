@@ -243,23 +243,21 @@ export default function Layout() {
                         <PackageCheck className="h-4 w-4 text-stone-400" />
                         Đơn mua của tôi
                       </Link>
+                      <Link
+                        to="/upload"
+                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
+                      >
+                        <Upload className="h-4 w-4 text-stone-400" />
+                        Thư viện tải ảnh
+                      </Link>
                       {canManage && (
-                        <>
-                          <Link
-                            to="/admin"
-                            className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
-                          >
-                            <LayoutDashboard className="h-4 w-4 text-stone-400" />
-                            Quản trị hệ thống
-                          </Link>
-                          <Link
-                            to="/upload"
-                            className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
-                          >
-                            <Upload className="h-4 w-4 text-stone-400" />
-                            Thư viện tải ảnh
-                          </Link>
-                        </>
+                        <Link
+                          to="/admin"
+                          className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
+                        >
+                          <LayoutDashboard className="h-4 w-4 text-stone-400" />
+                          Quản trị hệ thống
+                        </Link>
                       )}
                     </div>
                     <div className="border-t border-stone-100 pt-1">
@@ -335,15 +333,15 @@ export default function Layout() {
               <NavLink to="/orders" className={navLinkClass}>
                 Đơn hàng
               </NavLink>
+              {isAuthenticated && (
+                <NavLink to="/upload" className={navLinkClass}>
+                  Tải ảnh
+                </NavLink>
+              )}
               {canManage && (
-                <>
-                  <NavLink to="/admin" className={navLinkClass}>
-                    Quản trị
-                  </NavLink>
-                  <NavLink to="/upload" className={navLinkClass}>
-                    Tải ảnh
-                  </NavLink>
-                </>
+                <NavLink to="/admin" className={navLinkClass}>
+                  Quản trị
+                </NavLink>
               )}
               {!isAuthenticated && (
                 <div className="mt-2 flex gap-2 border-t border-stone-100 pt-3 sm:hidden">

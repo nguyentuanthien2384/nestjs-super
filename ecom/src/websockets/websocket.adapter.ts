@@ -32,36 +32,31 @@ export class WebsocketAdapter extends IoAdapter {
     const server: Server = super.createIOServer(port, {
       ...options,
       cors: {
-        origin: '*',
+        origin: true,
         credentials: true,
       },
     })
 
-    server.use((socket, next) => {
-      this.authMiddleware(socket, next)
-        .then(() => {})
-        .catch(() => {})
-    })
+    if (this.adapterConstructor) {
+      server.adapter(this.adapterConstructor)
+    }
+
     server.of(/.*/).use((socket, next) => {
       this.authMiddleware(socket, next)
         .then(() => {})
         .catch(() => {})
     })
-    // namespaces.forEach((item) => {
-    //   server.of(item).use(authMiddleware)
-    // })
-    // server.use(authMiddleware)
-    // server.of('payment').use(authMiddleware)
-    // server.of('chat').use(authMiddleware)
     return server
   }
 
   async authMiddleware(socket: Socket, next: (err?: any) => void) {
-    const { authorization } = socket.handshake.headers
-    if (!authorization) {
+    const rawAuth =
+      (typeof socket.handshake.auth?.token === 'string' && socket.handshake.auth.token) ||
+      socket.handshake.headers.authorization
+    if (!rawAuth) {
       return next(new Error('Thiếu Authorization header'))
     }
-    const accessToken = authorization.split(' ')[1]
+    const accessToken = rawAuth.startsWith('Bearer ') ? rawAuth.split(' ')[1] : rawAuth
     if (!accessToken) {
       return next(new Error('Thiếu access token'))
     }

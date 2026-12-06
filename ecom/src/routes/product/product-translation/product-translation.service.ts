@@ -1,16 +1,35 @@
-import { Injectable } from '@nestjs/common'
+import { ForbiddenException, Injectable } from '@nestjs/common'
 import { NotFoundRecordException } from 'src/shared/error'
-import { isNotFoundPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
+import {
+  isForeignKeyConstraintPrismaError,
+  isNotFoundPrismaError,
+  isUniqueConstraintPrismaError,
+} from 'src/shared/helpers'
 import { ProductTranslationRepo } from 'src/routes/product/product-translation/product-translation.repo'
 import { ProductTranslationAlreadyExistsException } from 'src/routes/product/product-translation/product-translation.error'
 import {
   CreateProductTranslationBodyType,
   UpdateProductTranslationBodyType,
 } from 'src/routes/product/product-translation/product-translation.model'
+import { RoleName } from 'src/shared/constants/role.constant'
 
 @Injectable()
 export class ProductTranslationService {
   constructor(private productTranslationRepo: ProductTranslationRepo) {}
+
+  private validatePrivilege({
+    userIdRequest,
+    roleNameRequest,
+    createdById,
+  }: {
+    userIdRequest: number
+    roleNameRequest: string
+    createdById: number
+  }) {
+    if (userIdRequest !== createdById && roleNameRequest !== RoleName.Admin) {
+      throw new ForbiddenException()
+    }
+  }
 
   async findById(id: number) {
     const product = await this.productTranslationRepo.findById(id)
@@ -20,7 +39,24 @@ export class ProductTranslationService {
     return product
   }
 
-  async create({ data, createdById }: { data: CreateProductTranslationBodyType; createdById: number }) {
+  async create({
+    data,
+    createdById,
+    roleNameRequest,
+  }: {
+    data: CreateProductTranslationBodyType
+    createdById: number
+    roleNameRequest: string
+  }) {
+    const product = await this.productTranslationRepo.findProductOwnerId(data.productId)
+    if (!product) {
+      throw NotFoundRecordException
+    }
+    this.validatePrivilege({
+      userIdRequest: createdById,
+      roleNameRequest,
+      createdById: product.createdById,
+    })
     try {
       return await this.productTranslationRepo.create({
         createdById,
@@ -30,11 +66,42 @@ export class ProductTranslationService {
       if (isUniqueConstraintPrismaError(error)) {
         throw ProductTranslationAlreadyExistsException
       }
+      if (isForeignKeyConstraintPrismaError(error)) {
+        throw NotFoundRecordException
+      }
       throw error
     }
   }
 
-  async update({ id, data, updatedById }: { id: number; data: UpdateProductTranslationBodyType; updatedById: number }) {
+  async update({
+    id,
+    data,
+    updatedById,
+    roleNameRequest,
+  }: {
+    id: number
+    data: UpdateProductTranslationBodyType
+    updatedById: number
+    roleNameRequest: string
+  }) {
+    const existing = await this.productTranslationRepo.findTranslationWithOwner(id)
+    if (!existing) {
+      throw NotFoundRecordException
+    }
+    this.validatePrivilege({
+      userIdRequest: updatedById,
+      roleNameRequest,
+      createdById: existing.product.createdById,
+    })
+    const targetProduct = await this.productTranslationRepo.findProductOwnerId(data.productId)
+    if (!targetProduct) {
+      throw NotFoundRecordException
+    }
+    this.validatePrivilege({
+      userIdRequest: updatedById,
+      roleNameRequest,
+      createdById: targetProduct.createdById,
+    })
     try {
       const product = await this.productTranslationRepo.update({
         id,
@@ -46,14 +113,31 @@ export class ProductTranslationService {
       if (isUniqueConstraintPrismaError(error)) {
         throw ProductTranslationAlreadyExistsException
       }
-      if (isNotFoundPrismaError(error)) {
+      if (isNotFoundPrismaError(error) || isForeignKeyConstraintPrismaError(error)) {
         throw NotFoundRecordException
       }
       throw error
     }
   }
 
-  async delete({ id, deletedById }: { id: number; deletedById: number }) {
+  async delete({
+    id,
+    deletedById,
+    roleNameRequest,
+  }: {
+    id: number
+    deletedById: number
+    roleNameRequest: string
+  }) {
+    const existing = await this.productTranslationRepo.findTranslationWithOwner(id)
+    if (!existing) {
+      throw NotFoundRecordException
+    }
+    this.validatePrivilege({
+      userIdRequest: deletedById,
+      roleNameRequest,
+      createdById: existing.product.createdById,
+    })
     try {
       await this.productTranslationRepo.delete({
         id,

@@ -122,14 +122,21 @@ export class UserService {
         roleNameAgent: updatedByRoleName,
         roleIdTarget,
       })
+      await this.verifyRole({
+        roleNameAgent: updatedByRoleName,
+        roleIdTarget: data.roleId,
+      })
 
-      const updatedUser = await this.sharedUserRepository.update(
-        { id },
-        {
-          ...data,
-          updatedById,
-        },
-      )
+      const { password, ...restData } = data
+      const updatePayload: Record<string, any> = {
+        ...restData,
+        updatedById,
+      }
+      if (password) {
+        updatePayload.password = await this.hashingService.hash(password)
+      }
+
+      const updatedUser = await this.sharedUserRepository.update({ id }, updatePayload)
       return updatedUser
     } catch (error) {
       if (isNotFoundPrismaError(error)) {

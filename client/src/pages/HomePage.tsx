@@ -16,10 +16,12 @@ import {
 import Pagination from '../components/Pagination'
 import ProductImage from '../components/ProductImage'
 import { useAuth } from '../contexts/AuthContext'
+import { useToast } from '../contexts/ToastContext'
 import {
   formatCurrency,
   getApiErrorMessage,
   getDiscountPercent,
+  getLocalizedName,
   getLocalizedProductName,
   getValidImageUrl
 } from '../lib/format'
@@ -53,6 +55,7 @@ function parseNumberList(values: string[]): number[] {
 
 export default function HomePage() {
   const { lang } = useAuth()
+  const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [categories, setCategories] = useState<Category[]>([])
@@ -116,7 +119,7 @@ export default function HomePage() {
   const brandGroups = useMemo(() => {
     const map = new Map<string, { key: string; name: string; logo: string; ids: number[] }>()
     for (const b of brands) {
-      const trimmed = b.name.trim()
+      const trimmed = getLocalizedName(b.name, b.brandTranslations, lang).trim()
       const key = trimmed.toLowerCase()
       const existing = map.get(key)
       if (existing) {
@@ -127,15 +130,15 @@ export default function HomePage() {
       }
     }
     return Array.from(map.values())
-  }, [brands])
+  }, [brands, lang])
 
   const brandNameById = useMemo(() => {
     const map = new Map<number, string>()
     for (const b of brands) {
-      map.set(b.id, b.name.trim())
+      map.set(b.id, getLocalizedName(b.name, b.brandTranslations, lang).trim())
     }
     return map
-  }, [brands])
+  }, [brands, lang])
 
   const fetchProducts = useCallback(async () => {
     setIsLoading(true)
@@ -211,15 +214,21 @@ export default function HomePage() {
 
   const handleApplyPrice = (e: FormEvent) => {
     e.preventDefault()
+    const min = Number(minPriceInput)
+    const max = Number(maxPriceInput)
+    const hasMin = Boolean(minPriceInput.trim()) && Number.isFinite(min) && min > 0
+    const hasMax = Boolean(maxPriceInput.trim()) && Number.isFinite(max) && max > 0
+    if (hasMin && hasMax && Math.floor(min) > Math.floor(max)) {
+      toast.warning('Giá tối thiểu không được lớn hơn giá tối đa.')
+      return
+    }
     updateParams((next) => {
-      const min = Number(minPriceInput)
-      const max = Number(maxPriceInput)
-      if (minPriceInput.trim() && Number.isFinite(min) && min > 0) {
+      if (hasMin) {
         next.set('minPrice', String(Math.floor(min)))
       } else {
         next.delete('minPrice')
       }
-      if (maxPriceInput.trim() && Number.isFinite(max) && max > 0) {
+      if (hasMax) {
         next.set('maxPrice', String(Math.floor(max)))
       } else {
         next.delete('maxPrice')
@@ -435,6 +444,7 @@ export default function HomePage() {
             </button>
             {categories.map((cat) => {
               const active = selectedCategories.includes(cat.id)
+              const catName = getLocalizedName(cat.name, cat.categoryTranslations, lang)
               return (
                 <button
                   key={cat.id}
@@ -448,13 +458,13 @@ export default function HomePage() {
                 >
                   <ProductImage
                     src={cat.logo}
-                    alt={cat.name}
+                    alt={catName}
                     seed={cat.id + 10}
                     compact
                     className="h-7 w-7 shrink-0"
                     roundedClass="rounded-lg"
                   />
-                  <span className="whitespace-nowrap">{cat.name}</span>
+                  <span className="whitespace-nowrap">{catName}</span>
                 </button>
               )
             })}
@@ -552,12 +562,13 @@ export default function HomePage() {
               )}
               {selectedCategories.map((id) => {
                 const cat = categories.find((c) => c.id === id)
+                const catName = cat ? getLocalizedName(cat.name, cat.categoryTranslations, lang) : `#${id}`
                 return (
                   <span
                     key={`cat-${id}`}
                     className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700 ring-1 ring-orange-200"
                   >
-                    Danh mục: {cat?.name ?? `#${id}`}
+                    Danh mục: {catName}
                     <button
                       type="button"
                       onClick={() => toggleCategory(id)}

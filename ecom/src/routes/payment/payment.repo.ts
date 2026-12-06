@@ -30,13 +30,20 @@ export class PaymentRepo {
   async receiver(body: WebhookPaymentBodyType): Promise<number> {
     // 1. Thêm thông tin giao dịch vào DB
     // Tham khảo: https://docs.sepay.vn/lap-trinh-webhooks.html
-    let amountIn = 0
-    let amountOut = 0
-    if (body.transferType === 'in') {
-      amountIn = body.transferAmount
-    } else if (body.transferType === 'out') {
-      amountOut = body.transferAmount
+    if (body.transferType !== 'in') {
+      throw new BadRequestException('Only incoming transfers are supported')
     }
+    const amountIn = body.transferAmount
+    const amountOut = 0
+
+    let parsedDate = parse(body.transactionDate, 'yyyy-MM-dd HH:mm:ss', new Date())
+    if (isNaN(parsedDate.getTime())) {
+      parsedDate = new Date(body.transactionDate)
+      if (isNaN(parsedDate.getTime())) {
+        throw new BadRequestException('Invalid transactionDate')
+      }
+    }
+
     const paymentTransaction = await this.prismaService.paymentTransaction.findUnique({
       where: {
         id: body.id,
@@ -50,7 +57,7 @@ export class PaymentRepo {
         data: {
           id: body.id,
           gateway: body.gateway,
-          transactionDate: parse(body.transactionDate, 'yyyy-MM-dd HH:mm:ss', new Date()),
+          transactionDate: parsedDate,
           accountNumber: body.accountNumber,
           subAccount: body.subAccount,
           amountIn,
@@ -64,9 +71,9 @@ export class PaymentRepo {
       })
 
       // 2. Kiểm tra nội dung chuyển khoản và tổng số tiền có khớp hay không
-      const paymentId = body.code
-        ? Number(body.code.split(PREFIX_PAYMENT_CODE)[1])
-        : Number(body.content?.split(PREFIX_PAYMENT_CODE)[1])
+      const paymentIdRegex = new RegExp(`${PREFIX_PAYMENT_CODE}(\\d+)`, 'i')
+      const match = body.code?.match(paymentIdRegex) ?? body.content?.match(paymentIdRegex)
+      const paymentId = match ? Number(match[1]) : NaN
       if (isNaN(paymentId)) {
         throw new BadRequestException('Cannot get payment id from content')
       }
@@ -77,17 +84,26 @@ export class PaymentRepo {
         },
         include: {
           orders: {
+            where: {
+              deletedAt: null,
+            },
             include: {
               items: true,
             },
           },
         },
       })
-      if (!payment) {
+      if (!payment || payment.orders.length === 0) {
         throw new BadRequestException(`Cannot find payment with id ${paymentId}`)
       }
-      const userId = payment.orders[0].userId
+      if (payment.status !== PaymentStatus.PENDING) {
+        throw new BadRequestException(`Payment ${paymentId} is no longer pending`)
+      }
       const { orders } = payment
+      if (orders.some((order) => order.status !== OrderStatus.PENDING_PAYMENT)) {
+        throw new BadRequestException(`Payment ${paymentId} contains non-pending orders`)
+      }
+      const userId = orders[0].userId
       const totalPrice = this.getTotalPrice(orders as any)
       if (totalPrice !== body.transferAmount) {
         throw new BadRequestException(`Price not match, expected ${totalPrice} but got ${body.transferAmount}`)
@@ -108,6 +124,7 @@ export class PaymentRepo {
             id: {
               in: orders.map((order) => order.id),
             },
+            status: OrderStatus.PENDING_PAYMENT,
           },
           data: {
             status: OrderStatus.PENDING_PICKUP,

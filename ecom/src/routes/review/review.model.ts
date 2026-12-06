@@ -24,10 +24,10 @@ export const ReviewSchema = z.object({
 
 export const CreateReviewBodySchema = ReviewSchema.pick({
   content: true,
-  rating: true,
   productId: true,
   orderId: true,
 }).extend({
+  rating: z.number().int().min(1).max(5),
   medias: z.array(
     ReviewMediaSchema.pick({
       url: true,

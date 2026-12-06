@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   ArrowLeft,
   Check,
   ChevronRight,
+  ImagePlus,
   Info,
   Loader2,
   MessageSquare,
   Minus,
   Package,
+  Pencil,
   Plus,
   ShoppingCart,
   Tag,
+  Trash2,
+  X,
   Zap
 } from 'lucide-react'
 import Pagination from '../components/Pagination'
@@ -26,17 +30,29 @@ import {
   getApiErrorMessage,
   getDiscountPercent,
   getInitials,
+  getLocalizedName,
   getLocalizedProductDesc,
   getLocalizedProductName,
   getValidImageUrl
 } from '../lib/format'
 import http from '../lib/http'
-import type { PaginatedRes, ProductDetail, Review, SKU } from '../types/api'
+import type { MediaType, PaginatedRes, ProductDetail, Review, SKU, Variant } from '../types/api'
+
+function findOptionsForSkuValue(variants: Variant[], skuValue: string): string[] | null {
+  if (variants.length === 0) return []
+  const combos = variants
+    .map((v) => v.options)
+    .reduce<string[][]>(
+      (acc, opts) => acc.flatMap((prefix) => opts.map((o) => [...prefix, o])),
+      [[]]
+    )
+  return combos.find((c) => c.join('-') === skuValue) ?? null
+}
 
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>()
   const navigate = useNavigate()
-  const { isAuthenticated, lang } = useAuth()
+  const { user, isAuthenticated, lang } = useAuth()
   const { addToCart } = useCart()
   const toast = useToast()
 
@@ -55,6 +71,16 @@ export default function ProductDetailPage() {
   const [reviewTotal, setReviewTotal] = useState(0)
   const [reviewTotalPages, setReviewTotalPages] = useState(1)
   const [reviewsLoading, setReviewsLoading] = useState(false)
+  const [failedAvatars, setFailedAvatars] = useState<Record<number, boolean>>({})
+
+  // Edit review modal
+  const [editingReview, setEditingReview] = useState<Review | null>(null)
+  const [editRating, setEditRating] = useState(5)
+  const [editContent, setEditContent] = useState('')
+  const [editMediaUrl, setEditMediaUrl] = useState('')
+  const [editMediaType, setEditMediaType] = useState<MediaType>('IMAGE')
+  const [editMedias, setEditMedias] = useState<Array<{ url: string; type: MediaType }>>([])
+  const [savingReview, setSavingReview] = useState(false)
 
   const numericId = Number(productId)
 
@@ -75,9 +101,11 @@ export default function ProductDetailPage() {
       // Auto-select first in-stock SKU option combination, else first variant options
       const inStockSku = data.skus.find((s) => s.stock > 0) ?? data.skus[0]
       if (data.variants.length > 0) {
-        const parts = inStockSku?.value ? inStockSku.value.split('-') : []
-        if (parts.length === data.variants.length) {
-          setSelectedOptions(parts)
+        const matchedParts = inStockSku?.value
+          ? findOptionsForSkuValue(data.variants, inStockSku.value)
+          : null
+        if (matchedParts && matchedParts.length === data.variants.length) {
+          setSelectedOptions(matchedParts)
         } else {
           setSelectedOptions(data.variants.map((v) => v.options[0] ?? ''))
         }
@@ -175,12 +203,66 @@ export default function ProductDetailPage() {
 
   const isOptionAvailable = (variantIdx: number, option: string): boolean => {
     if (!product) return true
+    if (selectedOptions.length === product.variants.length && selectedOptions.every(Boolean)) {
+      const candidate = [...selectedOptions]
+      candidate[variantIdx] = option
+      const target = candidate.join('-')
+      const matched = product.skus.find((sku) => sku.value === target)
+      if (matched) return matched.stock > 0
+    }
     return product.skus.some((sku) => {
       if (sku.stock <= 0) return false
-      const parts = sku.value.split('-')
-      if (parts.length !== product.variants.length) return true
+      const parts = findOptionsForSkuValue(product.variants, sku.value)
+      if (!parts) return true
       return parts[variantIdx] === option
     })
+  }
+
+  const openEditReviewModal = (review: Review) => {
+    setEditingReview(review)
+    setEditRating(review.rating || 5)
+    setEditContent(review.content)
+    setEditMediaUrl('')
+    setEditMediaType('IMAGE')
+    setEditMedias(review.medias.map((m) => ({ url: m.url, type: m.type })))
+  }
+
+  const handleAddEditMedia = () => {
+    const valid = getValidImageUrl(editMediaUrl)
+    if (!valid) {
+      toast.warning('Vui lòng nhập URL hợp lệ (bắt đầu bằng http:// hoặc https://).')
+      return
+    }
+    if (editMedias.some((m) => m.url === valid)) return
+    setEditMedias((prev) => [...prev, { url: valid, type: editMediaType }])
+    setEditMediaUrl('')
+  }
+
+  const handleSaveEditReview = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!editingReview) return
+    const content = editContent.trim()
+    if (!content) {
+      toast.warning('Vui lòng nhập nội dung đánh giá.')
+      return
+    }
+    setSavingReview(true)
+    try {
+      await http.put(`/reviews/${editingReview.id}`, {
+        productId: editingReview.productId,
+        orderId: editingReview.orderId,
+        rating: editRating,
+        content,
+        medias: editMedias
+      })
+      toast.success('Đã cập nhật đánh giá!')
+      setEditingReview(null)
+      await loadReviews()
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Không thể cập nhật đánh giá.'))
+    } finally {
+      setSavingReview(false)
+    }
   }
 
   const handleSelectOption = (variantIdx: number, option: string) => {
@@ -254,6 +336,9 @@ export default function ProductDetailPage() {
 
   const displayName = getLocalizedProductName(product.name, product.productTranslations, lang)
   const displayDesc = getLocalizedProductDesc(product.productTranslations, lang)
+  const brandName = product.brand
+    ? getLocalizedName(product.brand.name, product.brand.brandTranslations, lang)
+    : null
   const discount = getDiscountPercent(product.basePrice, product.virtualPrice)
   const firstCategory = product.categories[0]
   const totalStock = product.skus.reduce((sum, s) => sum + s.stock, 0)
@@ -272,7 +357,7 @@ export default function ProductDetailPage() {
               to={`/?categories=${firstCategory.id}`}
               className="transition hover:text-orange-600"
             >
-              {firstCategory.name}
+              {getLocalizedName(firstCategory.name, firstCategory.categoryTranslations, lang)}
             </Link>
           </>
         )}
@@ -327,7 +412,7 @@ export default function ProductDetailPage() {
                   className="inline-flex items-center gap-1 rounded-lg bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-orange-200/80 transition hover:bg-orange-100"
                 >
                   <Tag className="h-3 w-3" />
-                  {product.brand.name}
+                  {brandName}
                 </Link>
               )}
               {product.categories.map((cat) => (
@@ -336,7 +421,7 @@ export default function ProductDetailPage() {
                   to={`/?categories=${cat.id}`}
                   className="rounded-lg bg-stone-100 px-2.5 py-1 text-xs font-medium text-stone-600 transition hover:bg-stone-200"
                 >
-                  {cat.name}
+                  {getLocalizedName(cat.name, cat.categoryTranslations, lang)}
                 </Link>
               ))}
             </div>
@@ -538,12 +623,14 @@ export default function ProductDetailPage() {
         <dl className="grid grid-cols-1 gap-3 rounded-2xl bg-stone-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-xs font-medium text-stone-400">Thương hiệu</dt>
-            <dd className="mt-0.5 font-semibold text-stone-900">{product.brand?.name ?? '—'}</dd>
+            <dd className="mt-0.5 font-semibold text-stone-900">{brandName ?? '—'}</dd>
           </div>
           <div>
             <dt className="text-xs font-medium text-stone-400">Danh mục</dt>
             <dd className="mt-0.5 font-semibold text-stone-900">
-              {product.categories.map((c) => c.name).join(', ') || '—'}
+              {product.categories
+                .map((c) => getLocalizedName(c.name, c.categoryTranslations, lang))
+                .join(', ') || '—'}
             </dd>
           </div>
           <div>
@@ -634,12 +721,16 @@ export default function ProductDetailPage() {
             <div className="divide-y divide-stone-100">
               {reviews.map((review) => {
                 const avatarUrl = getValidImageUrl(review.user.avatar)
+                const canEdit = Boolean(user && review.userId === user.id && review.updateCount < 1)
                 return (
                   <article key={review.id} className="flex gap-3.5 py-5 first:pt-0 last:pb-0">
-                    {avatarUrl ? (
+                    {avatarUrl && !failedAvatars[review.id] ? (
                       <img
                         src={avatarUrl}
                         alt={review.user.name}
+                        onError={() =>
+                          setFailedAvatars((prev) => ({ ...prev, [review.id]: true }))
+                        }
                         className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-stone-200"
                       />
                     ) : (
@@ -653,10 +744,22 @@ export default function ProductDetailPage() {
                           <p className="text-sm font-semibold text-stone-900">{review.user.name}</p>
                           <StarRating value={review.rating} size="sm" />
                         </div>
-                        <span className="text-xs text-stone-400">
-                          {formatDate(review.createdAt)}
-                          {review.updateCount > 0 && ' · Đã chỉnh sửa'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-stone-400">
+                            {formatDate(review.createdAt)}
+                            {review.updateCount > 0 && ' · Đã chỉnh sửa'}
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditReviewModal(review)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 transition hover:border-orange-300 hover:text-orange-600"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Sửa
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <p className="text-sm leading-relaxed text-stone-700">{review.content}</p>
                       {review.medias.length > 0 && (
@@ -705,6 +808,130 @@ export default function ProductDetailPage() {
           </>
         )}
       </section>
+
+      {/* Edit Review Modal */}
+      {editingReview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setEditingReview(null)}
+              aria-label="Đóng"
+              className="absolute right-4 top-4 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <h2 className="text-lg font-extrabold text-stone-900">Chỉnh sửa đánh giá</h2>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Lưu ý: Mỗi đánh giá chỉ được phép chỉnh sửa tối đa 1 lần.
+            </p>
+
+            <form onSubmit={(e) => void handleSaveEditReview(e)} className="mt-5 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+                  Mức độ hài lòng
+                </label>
+                <StarRating
+                  value={editRating}
+                  onChange={setEditRating}
+                  size="lg"
+                  showLabel
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+                  Nhận xét của bạn
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  value={editContent}
+                  onChange={(e) => setEditContent(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 p-3 text-sm text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+                  Media đính kèm (tùy chọn)
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    value={editMediaType}
+                    onChange={(e) => setEditMediaType(e.target.value as MediaType)}
+                    className="h-9 rounded-xl border border-stone-200 bg-stone-50 px-2 text-xs font-semibold text-stone-700"
+                  >
+                    <option value="IMAGE">Ảnh</option>
+                    <option value="VIDEO">Video</option>
+                  </select>
+                  <div className="relative flex-1">
+                    <ImagePlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                    <input
+                      type="text"
+                      value={editMediaUrl}
+                      onChange={(e) => setEditMediaUrl(e.target.value)}
+                      placeholder="https://example.com/photo.jpg"
+                      className="h-9 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3 text-xs focus:border-orange-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddEditMedia}
+                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Thêm
+                  </button>
+                </div>
+                {editMedias.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {editMedias.map((m) => (
+                      <div
+                        key={m.url}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] text-stone-600"
+                      >
+                        <span className="rounded bg-white px-1 text-[10px] font-bold">
+                          {m.type}
+                        </span>
+                        <span className="max-w-40 truncate">{m.url}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditMedias((prev) => prev.filter((item) => item.url !== m.url))
+                          }
+                          className="text-stone-400 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingReview(null)}
+                  className="flex-1 rounded-xl border border-stone-200 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingReview}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-600 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+                >
+                  {savingReview && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Lưu đánh giá
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

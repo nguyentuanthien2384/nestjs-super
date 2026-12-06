@@ -4,12 +4,15 @@ import { RoleSchema } from 'src/shared/models/shared-role.model'
 
 export const GetUsersResSchema = z.object({
   data: z.array(
-    UserSchema.omit({ password: true, totpSecret: true }).extend({
-      role: RoleSchema.pick({
-        id: true,
-        name: true,
+    UserSchema.omit({ password: true, totpSecret: true })
+      .extend({
+        name: z.string().max(500),
+        phoneNumber: z.string().max(50),
+        role: RoleSchema.pick({
+          id: true,
+          name: true,
+        }),
       }),
-    }),
   ),
   totalItems: z.number(),
   page: z.number(),
@@ -40,7 +43,9 @@ export const CreateUserBodySchema = UserSchema.pick({
   roleId: true,
 }).strict()
 
-export const UpdateUserBodySchema = CreateUserBodySchema
+export const UpdateUserBodySchema = CreateUserBodySchema.extend({
+  password: z.string().min(6).max(100).optional(),
+}).strict()
 
 export type GetUsersResType = z.infer<typeof GetUsersResSchema>
 export type GetUsersQueryType = z.infer<typeof GetUsersQuerySchema>

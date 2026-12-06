@@ -16,10 +16,19 @@ export default function OauthPage() {
     const accessToken = searchParams.get('accessToken')
     const refreshToken = searchParams.get('refreshToken')
     if (accessToken && refreshToken) {
-      void setTokens(accessToken, refreshToken).then(() => {
-        toast.success('Đăng nhập bằng Google thành công!')
-        navigate('/', { replace: true })
+      let active = true
+      void setTokens(accessToken, refreshToken).then((profile) => {
+        if (!active) return
+        if (profile) {
+          toast.success('Đăng nhập bằng Google thành công!')
+          navigate('/', { replace: true })
+        } else {
+          setError('Không thể tải hồ sơ người dùng sau khi xác thực Google.')
+        }
       })
+      return () => {
+        active = false
+      }
     } else {
       const errorMessage = searchParams.get('errorMessage')
       setError(errorMessage ?? 'Đã xảy ra lỗi khi xác thực với Google.')

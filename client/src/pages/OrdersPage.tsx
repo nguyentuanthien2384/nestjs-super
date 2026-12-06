@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
@@ -32,12 +32,22 @@ import {
 } from '../lib/format'
 import http from '../lib/http'
 import type {
+  MediaType,
   OrderDetail,
   OrderItemSnapshot,
   OrderStatus,
   OrderSummary,
   PaginatedRes
 } from '../types/api'
+
+const VALID_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
+  'PENDING_PAYMENT',
+  'PENDING_PICKUP',
+  'PENDING_DELIVERY',
+  'DELIVERED',
+  'RETURNED',
+  'CANCELLED'
+])
 
 interface ReviewTarget {
   orderId: number
@@ -49,7 +59,8 @@ export default function OrdersPage() {
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const statusParam = (searchParams.get('status') as OrderStatus | null) || null
+  const rawStatus = searchParams.get('status') as OrderStatus | null
+  const statusParam = rawStatus && VALID_ORDER_STATUSES.has(rawStatus) ? rawStatus : null
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
 
   const [orders, setOrders] = useState<OrderSummary[]>([])
@@ -61,6 +72,7 @@ export default function OrdersPage() {
   // Detail modal
   const [detailOrder, setDetailOrder] = useState<OrderDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const detailRequestIdRef = useRef(0)
 
   // Cancel confirmation modal
   const [cancelOrderId, setCancelOrderId] = useState<number | null>(null)
@@ -71,7 +83,8 @@ export default function OrdersPage() {
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewContent, setReviewContent] = useState('')
   const [reviewImageInput, setReviewImageInput] = useState('')
-  const [reviewImages, setReviewImages] = useState<string[]>([])
+  const [reviewMediaType, setReviewMediaType] = useState<MediaType>('IMAGE')
+  const [reviewMedias, setReviewMedias] = useState<Array<{ url: string; type: MediaType }>>([])
   const [isReviewing, setIsReviewing] = useState(false)
 
   const fetchOrders = useCallback(async () => {
@@ -113,15 +126,20 @@ export default function OrdersPage() {
   }
 
   const openDetail = async (orderId: number) => {
+    const reqId = ++detailRequestIdRef.current
     setDetailLoading(true)
     setDetailOrder(null)
     try {
       const res = await http.get<OrderDetail>(`/orders/${orderId}`)
+      if (detailRequestIdRef.current !== reqId) return
       setDetailOrder(res.data)
     } catch (err) {
+      if (detailRequestIdRef.current !== reqId) return
       toast.error(getApiErrorMessage(err, 'Không thể tải chi tiết đơn hàng.'))
     } finally {
-      setDetailLoading(false)
+      if (detailRequestIdRef.current === reqId) {
+        setDetailLoading(false)
+      }
     }
   }
 
@@ -148,17 +166,18 @@ export default function OrdersPage() {
     setReviewRating(5)
     setReviewContent('')
     setReviewImageInput('')
-    setReviewImages([])
+    setReviewMediaType('IMAGE')
+    setReviewMedias([])
   }
 
   const handleAddReviewImage = () => {
     const valid = getValidImageUrl(reviewImageInput)
     if (!valid) {
-      toast.warning('Vui lòng nhập URL ảnh hợp lệ (bắt đầu bằng http:// hoặc https://).')
+      toast.warning('Vui lòng nhập URL hợp lệ (bắt đầu bằng http:// hoặc https://).')
       return
     }
-    if (reviewImages.includes(valid)) return
-    setReviewImages((prev) => [...prev, valid])
+    if (reviewMedias.some((m) => m.url === valid)) return
+    setReviewMedias((prev) => [...prev, { url: valid, type: reviewMediaType }])
     setReviewImageInput('')
   }
 
@@ -177,7 +196,7 @@ export default function OrdersPage() {
         orderId: reviewTarget.orderId,
         rating: reviewRating,
         content,
-        medias: reviewImages.map((url) => ({ url, type: 'IMAGE' as const }))
+        medias: reviewMedias
       })
       toast.success('Gửi đánh giá sản phẩm thành công!')
       setReviewTarget(null)
@@ -411,6 +430,7 @@ export default function OrdersPage() {
             <button
               type="button"
               onClick={() => {
+                detailRequestIdRef.current++
                 setDetailOrder(null)
                 setDetailLoading(false)
               }}
@@ -567,7 +587,13 @@ export default function OrdersPage() {
 
             <h2 className="text-lg font-extrabold text-stone-900">Đánh giá sản phẩm</h2>
             <p className="mt-0.5 text-xs text-stone-500">
-              Đơn #{reviewTarget.orderId} · {reviewTarget.item.productName} ({reviewTarget.item.skuValue})
+              Đơn #{reviewTarget.orderId} ·{' '}
+              {getLocalizedProductName(
+                reviewTarget.item.productName,
+                reviewTarget.item.productTranslations,
+                lang
+              )}{' '}
+              ({reviewTarget.item.skuValue})
             </p>
 
             <form onSubmit={(e) => void submitReview(e)} className="mt-5 space-y-4">
@@ -599,13 +625,21 @@ export default function OrdersPage() {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  URL ảnh đính kèm (tùy chọn)
+                  URL ảnh/video đính kèm (tùy chọn)
                 </label>
                 <div className="flex gap-2">
+                  <select
+                    value={reviewMediaType}
+                    onChange={(e) => setReviewMediaType(e.target.value as MediaType)}
+                    className="h-9 rounded-xl border border-stone-200 bg-stone-50 px-2 text-xs font-semibold text-stone-700"
+                  >
+                    <option value="IMAGE">Ảnh</option>
+                    <option value="VIDEO">Video</option>
+                  </select>
                   <div className="relative flex-1">
                     <ImagePlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
                     <input
-                      type="url"
+                      type="text"
                       value={reviewImageInput}
                       onChange={(e) => setReviewImageInput(e.target.value)}
                       placeholder="https://example.com/photo.jpg"
@@ -621,18 +655,21 @@ export default function OrdersPage() {
                     Thêm
                   </button>
                 </div>
-                {reviewImages.length > 0 && (
+                {reviewMedias.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {reviewImages.map((url) => (
+                    {reviewMedias.map((m) => (
                       <div
-                        key={url}
+                        key={m.url}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] text-stone-600"
                       >
-                        <span className="max-w-44 truncate">{url}</span>
+                        <span className="rounded bg-white px-1 text-[10px] font-bold">
+                          {m.type}
+                        </span>
+                        <span className="max-w-40 truncate">{m.url}</span>
                         <button
                           type="button"
                           onClick={() =>
-                            setReviewImages((prev) => prev.filter((item) => item !== url))
+                            setReviewMedias((prev) => prev.filter((item) => item.url !== m.url))
                           }
                           className="text-stone-400 hover:text-red-600"
                         >

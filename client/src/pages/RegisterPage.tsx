@@ -1,13 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Eye, EyeOff, KeyRound, Loader2, Lock, Mail, Phone, User, UserPlus } from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { getApiErrorMessage } from '../lib/format'
 import http from '../lib/http'
 
 export default function RegisterPage() {
   const navigate = useNavigate()
+  const { isAuthenticated } = useAuth()
   const toast = useToast()
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/', { replace: true })
+    }
+  }, [isAuthenticated, navigate])
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')

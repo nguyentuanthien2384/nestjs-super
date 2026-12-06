@@ -7,7 +7,7 @@ import {
   UpdateProductBodyType,
 } from 'src/routes/product/product.model'
 import { NotFoundRecordException } from 'src/shared/error'
-import { isNotFoundPrismaError } from 'src/shared/helpers'
+import { isForeignKeyConstraintPrismaError, isNotFoundPrismaError } from 'src/shared/helpers'
 import { I18nContext } from 'nestjs-i18n'
 import { RoleName } from 'src/shared/constants/role.constant'
 
@@ -76,11 +76,18 @@ export class ManageProductService {
     return product
   }
 
-  create({ data, createdById }: { data: CreateProductBodyType; createdById: number }) {
-    return this.productRepo.create({
-      createdById,
-      data,
-    })
+  async create({ data, createdById }: { data: CreateProductBodyType; createdById: number }) {
+    try {
+      return await this.productRepo.create({
+        createdById,
+        data,
+      })
+    } catch (error) {
+      if (isForeignKeyConstraintPrismaError(error) || isNotFoundPrismaError(error)) {
+        throw NotFoundRecordException
+      }
+      throw error
+    }
   }
 
   async update({
@@ -107,11 +114,12 @@ export class ManageProductService {
       const updatedProduct = await this.productRepo.update({
         id: productId,
         updatedById,
+        productOwnerId: product.createdById ?? updatedById,
         data,
       })
       return updatedProduct
     } catch (error) {
-      if (isNotFoundPrismaError(error)) {
+      if (isNotFoundPrismaError(error) || isForeignKeyConstraintPrismaError(error)) {
         throw NotFoundRecordException
       }
       throw error

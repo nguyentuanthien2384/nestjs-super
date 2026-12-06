@@ -252,10 +252,12 @@ export class ProductRepo {
   async update({
     id,
     updatedById,
+    productOwnerId,
     data,
   }: {
     id: number
     updatedById: number
+    productOwnerId?: number
     data: UpdateProductBodyType
   }): Promise<ProductType> {
     const { skus: dataSkus, categories, ...productData } = data
@@ -295,7 +297,7 @@ export class ProductRepo {
         return {
           ...data,
           productId: id,
-          createdById: updatedById,
+          createdById: productOwnerId ?? updatedById,
         }
       })
     const [product] = await this.prismaService.$transaction([
@@ -309,7 +311,7 @@ export class ProductRepo {
           ...productData,
           updatedById,
           categories: {
-            connect: categories.map((category) => ({ id: category })),
+            set: categories.map((category) => ({ id: category })),
           },
         },
       }),
@@ -367,7 +369,7 @@ export class ProductRepo {
       }) as any
     }
     const now = new Date()
-    const [product] = await Promise.all([
+    const [product] = await this.prismaService.$transaction([
       this.prismaService.product.update({
         where: {
           id,

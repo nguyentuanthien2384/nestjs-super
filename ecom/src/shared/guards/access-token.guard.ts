@@ -96,8 +96,11 @@ export class AccessTokenGuard implements CanActivate {
 
       cachedRole = { ...role, permissions: permissionObject }
       await this.cacheManager.set(cacheKey, cachedRole, 1000 * 60 * 60) // Cache for 1 hour
+    }
 
-      request[REQUEST_ROLE_PERMISSIONS] = role
+    request[REQUEST_ROLE_PERMISSIONS] = {
+      ...cachedRole,
+      permissions: Object.values(cachedRole.permissions),
     }
 
     // 3. Kiểm tra quyền truy cập

@@ -17,15 +17,17 @@ export class CategoryRepo {
 
   async findAll({
     parentCategoryId,
+    all,
     languageId,
   }: {
     parentCategoryId?: number | null
+    all?: boolean
     languageId: string
   }): Promise<GetAllCategoriesResType> {
     const categories = await this.prismaService.category.findMany({
       where: {
         deletedAt: null,
-        parentCategoryId: parentCategoryId ?? null,
+        ...(all === true && parentCategoryId === undefined ? {} : { parentCategoryId: parentCategoryId ?? null }),
       },
       include: {
         categoryTranslations: {

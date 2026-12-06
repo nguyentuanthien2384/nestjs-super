@@ -8,7 +8,7 @@ import {
 } from 'src/routes/review/review.model'
 import { OrderStatus } from 'src/shared/constants/order.constant'
 import { SerializeAll } from 'src/shared/constants/serialize.decorator'
-import { isUniqueConstraintPrismaError } from 'src/shared/helpers'
+import { isNotFoundPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
 import { PaginationQueryType } from 'src/shared/models/request.model'
 import { PrismaService } from 'src/shared/services/prisma.service'
 
@@ -57,11 +57,15 @@ export class ReviewRepository {
     } as any
   }
 
-  private async validateOrder({ orderId, userId }: { orderId: number; userId: number }) {
+  private async validateOrder({ orderId, userId, productId }: { orderId: number; userId: number; productId: number }) {
     const order = await this.prismaService.order.findUnique({
       where: {
         id: orderId,
         userId,
+        deletedAt: null,
+      },
+      include: {
+        items: true,
       },
     })
     // Mua hàng thì mới được review
@@ -72,6 +76,11 @@ export class ReviewRepository {
     // Đơn hàng đã giao thì mới được review
     if (order.status !== OrderStatus.DELIVERED) {
       throw new BadRequestException('Đơn hàng chưa được giao')
+    }
+
+    const hasProduct = order.items.some((item) => item.productId === productId)
+    if (!hasProduct) {
+      throw new BadRequestException('Sản phẩm không thuộc đơn hàng này')
     }
     return order
   }
@@ -97,6 +106,7 @@ export class ReviewRepository {
     await this.validateOrder({
       orderId,
       userId,
+      productId,
     })
     return this.prismaService.$transaction(async (tx) => {
       const review = await tx.review
@@ -124,13 +134,16 @@ export class ReviewRepository {
           }
           throw error
         })
-      const reviewMedias = await tx.reviewMedia.createManyAndReturn({
-        data: medias.map((media) => ({
-          url: media.url,
-          type: media.type,
-          reviewId: review.id,
-        })),
-      })
+      const reviewMedias =
+        medias.length > 0
+          ? await tx.reviewMedia.createManyAndReturn({
+              data: medias.map((media) => ({
+                url: media.url,
+                type: media.type,
+                reviewId: review.id,
+              })),
+            })
+          : []
       return {
         ...review,
         medias: reviewMedias,
@@ -148,58 +161,73 @@ export class ReviewRepository {
     body: UpdateReviewBodyType
   }): Promise<UpdateReviewResType> {
     const { content, medias, productId, orderId, rating } = body
-    await Promise.all([
+    const [, existingReview] = await Promise.all([
       this.validateOrder({
         orderId,
         userId,
+        productId,
       }),
       this.validateUpdateReview({
         reviewId,
         userId,
       }),
     ])
+    if (existingReview.orderId !== orderId || existingReview.productId !== productId) {
+      throw new BadRequestException('Không thể thay đổi đơn hàng hoặc sản phẩm của đánh giá')
+    }
     return this.prismaService.$transaction(async (tx) => {
-      const review = await tx.review.update({
-        where: {
-          id: reviewId,
-        },
-        data: {
-          content,
-          rating,
-          productId,
-          orderId,
-          userId,
-          updateCount: {
-            increment: 1,
-          },
-        },
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              avatar: true,
+      const review = await tx.review
+        .update({
+          where: {
+            id: reviewId,
+            userId,
+            updateCount: {
+              lt: 1,
             },
           },
-        },
-      })
+          data: {
+            content,
+            rating,
+            updateCount: {
+              increment: 1,
+            },
+          },
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                avatar: true,
+              },
+            },
+          },
+        })
+        .catch((error) => {
+          if (isNotFoundPrismaError(error)) {
+            throw new BadRequestException('Bạn chỉ được phép sửa đánh giá 1 lần')
+          }
+          throw error
+        })
 
       await tx.reviewMedia.deleteMany({
         where: {
           reviewId,
         },
       })
-      const reviewMedias = await tx.reviewMedia.createManyAndReturn({
-        data: medias.map((media) => ({
-          url: media.url,
-          type: media.type,
-          reviewId: review.id,
-        })),
-      })
+      const reviewMedias =
+        medias.length > 0
+          ? await tx.reviewMedia.createManyAndReturn({
+              data: medias.map((media) => ({
+                url: media.url,
+                type: media.type,
+                reviewId: review.id,
+              })),
+            })
+          : []
       return {
         ...review,
         medias: reviewMedias,
-      }
+      } as any
     }) as any
   }
 }

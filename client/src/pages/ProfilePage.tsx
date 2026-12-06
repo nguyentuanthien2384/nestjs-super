@@ -31,6 +31,7 @@ export default function ProfilePage() {
   const [name, setName] = useState('')
   const [phoneNumber, setPhoneNumber] = useState('')
   const [avatar, setAvatar] = useState('')
+  const [headerAvatarError, setHeaderAvatarError] = useState(false)
   const [avatarPreviewError, setAvatarPreviewError] = useState(false)
   const [savingProfile, setSavingProfile] = useState(false)
 
@@ -61,6 +62,10 @@ export default function ProfilePage() {
   useEffect(() => {
     setAvatarPreviewError(false)
   }, [avatar])
+
+  useEffect(() => {
+    setHeaderAvatarError(false)
+  }, [user?.avatar])
 
   useEffect(() => {
     if (otpCooldown <= 0) return
@@ -223,10 +228,11 @@ export default function ProfilePage() {
       {/* Header Summary Card */}
       <section className="flex flex-col gap-5 rounded-3xl border border-stone-200/80 bg-white p-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
-          {headerAvatar ? (
+          {headerAvatar && !headerAvatarError ? (
             <img
               src={headerAvatar}
               alt={user.name}
+              onError={() => setHeaderAvatarError(true)}
               className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-orange-100"
             />
           ) : (
@@ -339,6 +345,11 @@ export default function ProfilePage() {
                   className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
                 />
               </div>
+              {!user.phoneNumber && (
+                <p className="mt-1 text-[11px] text-amber-700">
+                  Tài khoản Google chưa có số điện thoại. Vui lòng cập nhật số điện thoại (9–15 ký tự).
+                </p>
+              )}
             </div>
 
             <div>

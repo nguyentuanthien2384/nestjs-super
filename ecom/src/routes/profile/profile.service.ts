@@ -3,7 +3,7 @@ import { InvalidPasswordException, NotFoundRecordException } from 'src/shared/er
 import { ChangePasswordBodyType, UpdateMeBodySchema, UpdateMeBodyType } from './profile.model'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { HashingService } from 'src/shared/services/hashing.service'
-import { isUniqueConstraintPrismaError } from 'src/shared/helpers'
+import { isNotFoundPrismaError } from 'src/shared/helpers'
 
 @Injectable()
 export class ProfileService {
@@ -34,7 +34,7 @@ export class ProfileService {
         },
       )
     } catch (error) {
-      if (isUniqueConstraintPrismaError(error)) {
+      if (isNotFoundPrismaError(error)) {
         throw NotFoundRecordException
       }
       throw error
@@ -67,7 +67,7 @@ export class ProfileService {
         message: 'Password changed successfully',
       }
     } catch (error) {
-      if (isUniqueConstraintPrismaError(error)) {
+      if (isNotFoundPrismaError(error)) {
         throw NotFoundRecordException
       }
       throw error

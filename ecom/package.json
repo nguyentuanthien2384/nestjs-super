@@ -8,6 +8,7 @@
   "scripts": {
     "init-seed-data": "ts-node initialScript",
     "create-permissions": "ts-node initialScript/create-permissions.ts",
+    "seed:real-products": "ts-node initialScript/seed-real-products.ts",
     "email:dev": "email dev",
     "email:build": "email build",
     "email:export": "email export",

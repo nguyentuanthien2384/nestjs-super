@@ -18,9 +18,11 @@ import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import { useToast } from '../contexts/ToastContext'
 import { getInitials, getValidImageUrl } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 
 export default function Layout() {
-  const { user, isAuthenticated, lang, setLang, logout } = useAuth()
+  const { user, isAuthenticated, logout } = useAuth()
+  const { lang, setLang, t } = useI18n()
   const { totalQuantity } = useCart()
   const toast = useToast()
   const navigate = useNavigate()
@@ -69,7 +71,7 @@ export default function Layout() {
   const handleLogout = async () => {
     setMenuOpen(false)
     await logout()
-    toast.success('Đã đăng xuất thành công.')
+    toast.success(t('nav.logoutSuccess'))
     navigate('/')
   }
 
@@ -106,7 +108,7 @@ export default function Layout() {
                 Duoc <span className="text-orange-600">Ecom</span>
               </span>
               <span className="hidden text-[10px] font-medium uppercase tracking-wider text-stone-400 sm:block">
-                Mua sắm trực tuyến
+                {t('brand.tagline')}
               </span>
             </div>
           </Link>
@@ -119,7 +121,7 @@ export default function Layout() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tìm giày Nike, Bitis, thời trang, phụ kiện…"
+                placeholder={t('nav.searchPlaceholder')}
                 className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50/80 pl-10 pr-22 text-sm text-stone-900 placeholder:text-stone-400 transition focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
               {query && (
@@ -134,7 +136,7 @@ export default function Layout() {
                       navigate(next.toString() ? `/?${next.toString()}` : '/')
                     }
                   }}
-                  aria-label="Xóa từ khóa"
+                  aria-label={t('nav.clearSearch')}
                   className="absolute right-16 rounded-md p-1 text-stone-400 hover:text-stone-700"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -144,7 +146,7 @@ export default function Layout() {
                 type="submit"
                 className="absolute right-1.5 h-7.5 rounded-lg bg-orange-600 px-3 text-xs font-semibold text-white transition hover:bg-orange-700"
               >
-                Tìm
+                {t('nav.searchBtn')}
               </button>
             </div>
           </form>
@@ -152,14 +154,14 @@ export default function Layout() {
           {/* Desktop nav links */}
           <nav className="hidden items-center gap-1 lg:flex">
             <NavLink to="/" end className={navLinkClass}>
-              Trang chủ
+              {t('nav.home')}
             </NavLink>
             <NavLink to="/orders" className={navLinkClass}>
-              Đơn hàng
+              {t('nav.orders')}
             </NavLink>
             {canManage && (
               <NavLink to="/admin" className={navLinkClass}>
-                Quản trị
+                {t('nav.admin')}
               </NavLink>
             )}
           </nav>
@@ -170,17 +172,24 @@ export default function Layout() {
             <button
               type="button"
               onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
-              title="Chuyển ngôn ngữ API (Accept-Language)"
-              className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 text-xs font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-white"
+              title={t('nav.langTooltip')}
+              aria-label={t('nav.langTooltip')}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-2.5 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:bg-white"
             >
-              <Globe className="h-3.5 w-3.5 text-stone-500" />
-              <span>{lang.toUpperCase()}</span>
+              <Globe className="h-3.5 w-3.5 text-orange-600" />
+              <span className={lang === 'vi' ? 'font-extrabold text-orange-600' : 'text-stone-400'}>
+                VI
+              </span>
+              <span className="text-stone-300">/</span>
+              <span className={lang === 'en' ? 'font-extrabold text-orange-600' : 'text-stone-400'}>
+                EN
+              </span>
             </button>
 
             {/* Cart link */}
             <Link
               to="/cart"
-              aria-label="Giỏ hàng"
+              aria-label={t('nav.cart')}
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-700 transition hover:border-orange-300 hover:bg-orange-50/60 hover:text-orange-600"
             >
               <ShoppingCart className="h-4.5 w-4.5" />
@@ -212,7 +221,7 @@ export default function Layout() {
                     </span>
                   )}
                   <span className="hidden max-w-28 truncate sm:inline">
-                    {user?.name ?? 'Tài khoản'}
+                    {user?.name ?? t('common.account')}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-stone-400" />
                 </button>
@@ -234,21 +243,21 @@ export default function Layout() {
                         className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
                       >
                         <User className="h-4 w-4 text-stone-400" />
-                        Tài khoản &amp; 2FA
+                        {t('nav.profile2fa')}
                       </Link>
                       <Link
                         to="/orders"
                         className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
                       >
                         <PackageCheck className="h-4 w-4 text-stone-400" />
-                        Đơn mua của tôi
+                        {t('nav.myOrders')}
                       </Link>
                       <Link
                         to="/upload"
                         className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
                       >
                         <Upload className="h-4 w-4 text-stone-400" />
-                        Thư viện tải ảnh
+                        {t('nav.uploadLibrary')}
                       </Link>
                       {canManage && (
                         <Link
@@ -256,7 +265,7 @@ export default function Layout() {
                           className="flex items-center gap-2.5 px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
                         >
                           <LayoutDashboard className="h-4 w-4 text-stone-400" />
-                          Quản trị hệ thống
+                          {t('nav.adminSystem')}
                         </Link>
                       )}
                     </div>
@@ -267,7 +276,7 @@ export default function Layout() {
                         className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm font-medium text-red-600 transition hover:bg-red-50"
                       >
                         <LogOut className="h-4 w-4" />
-                        Đăng xuất
+                        {t('nav.logout')}
                       </button>
                     </div>
                   </div>
@@ -279,13 +288,13 @@ export default function Layout() {
                   to="/login"
                   className="inline-flex h-9 items-center rounded-xl border border-stone-200 bg-white px-3.5 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-stone-50"
                 >
-                  Đăng nhập
+                  {t('nav.login')}
                 </Link>
                 <Link
                   to="/register"
                   className="inline-flex h-9 items-center rounded-xl bg-orange-600 px-3.5 text-sm font-semibold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700"
                 >
-                  Đăng ký
+                  {t('nav.register')}
                 </Link>
               </div>
             )}
@@ -294,7 +303,7 @@ export default function Layout() {
             <button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
-              aria-label="Mở menu"
+              aria-label={t('nav.openMenu')}
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-700 lg:hidden"
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -312,7 +321,7 @@ export default function Layout() {
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Tìm kiếm sản phẩm…"
+                  placeholder={t('nav.searchMobilePlaceholder')}
                   className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -320,27 +329,27 @@ export default function Layout() {
                 type="submit"
                 className="h-10 rounded-xl bg-orange-600 px-4 text-sm font-semibold text-white"
               >
-                Tìm
+                {t('nav.searchBtn')}
               </button>
             </form>
             <nav className="flex flex-col gap-1">
               <NavLink to="/" end className={navLinkClass}>
-                Trang chủ
+                {t('nav.home')}
               </NavLink>
               <NavLink to="/cart" className={navLinkClass}>
-                Giỏ hàng {totalQuantity > 0 ? `(${totalQuantity})` : ''}
+                {t('nav.cart')} {totalQuantity > 0 ? `(${totalQuantity})` : ''}
               </NavLink>
               <NavLink to="/orders" className={navLinkClass}>
-                Đơn hàng
+                {t('nav.orders')}
               </NavLink>
               {isAuthenticated && (
                 <NavLink to="/upload" className={navLinkClass}>
-                  Tải ảnh
+                  {t('nav.upload')}
                 </NavLink>
               )}
               {canManage && (
                 <NavLink to="/admin" className={navLinkClass}>
-                  Quản trị
+                  {t('nav.admin')}
                 </NavLink>
               )}
               {!isAuthenticated && (
@@ -349,13 +358,13 @@ export default function Layout() {
                     to="/login"
                     className="flex-1 rounded-xl border border-stone-200 py-2 text-center text-sm font-semibold text-stone-700"
                   >
-                    Đăng nhập
+                    {t('nav.login')}
                   </Link>
                   <Link
                     to="/register"
                     className="flex-1 rounded-xl bg-orange-600 py-2 text-center text-sm font-semibold text-white"
                   >
-                    Đăng ký
+                    {t('nav.register')}
                   </Link>
                 </div>
               )}
@@ -378,27 +387,25 @@ export default function Layout() {
             </div>
             <div>
               <p className="text-sm font-bold text-stone-900">Duoc Ecom</p>
-              <p className="text-xs text-stone-500">
-                Nền tảng mua sắm trực tuyến đa cửa hàng, giao hàng toàn quốc.
-              </p>
+              <p className="text-xs text-stone-500">{t('brand.footerDesc')}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-stone-500">
             <Link to="/" className="transition hover:text-orange-600">
-              Sản phẩm
+              {t('common.products')}
             </Link>
             <Link to="/cart" className="transition hover:text-orange-600">
-              Giỏ hàng
+              {t('nav.cart')}
             </Link>
             <Link to="/orders" className="transition hover:text-orange-600">
-              Đơn hàng
+              {t('nav.orders')}
             </Link>
             <Link to="/profile" className="transition hover:text-orange-600">
-              Tài khoản
+              {t('common.account')}
             </Link>
             {canManage && (
               <Link to="/admin" className="font-semibold text-orange-600 transition hover:text-orange-700">
-                Quản trị
+                {t('nav.admin')}
               </Link>
             )}
           </div>
@@ -407,4 +414,3 @@ export default function Layout() {
     </div>
   )
 }
-

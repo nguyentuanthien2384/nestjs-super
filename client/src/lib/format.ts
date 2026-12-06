@@ -1,20 +1,37 @@
 import axios from 'axios'
 import type { LangCode, OrderStatus, ProductTranslation } from '../types/api'
 
-const vndFormatter = new Intl.NumberFormat('vi-VN', {
+const vndFormatterVi = new Intl.NumberFormat('vi-VN', {
   style: 'currency',
   currency: 'VND',
   maximumFractionDigits: 0
 })
 
-export function formatCurrency(amount: number): string {
-  return vndFormatter.format(Number.isFinite(amount) ? amount : 0)
+const vndFormatterEn = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 0
+})
+
+export function getCurrentLang(): LangCode {
+  if (typeof window === 'undefined') return 'vi'
+  return localStorage.getItem('lang') === 'en' ? 'en' : 'vi'
 }
 
-export function formatDate(iso: string, includeTime = true): string {
+export function formatCurrency(amount: number, lang: LangCode = getCurrentLang()): string {
+  const safe = Number.isFinite(amount) ? amount : 0
+  if (lang === 'en') {
+    return `${vndFormatterEn.format(safe)} ₫`
+  }
+  return vndFormatterVi.format(safe)
+}
+
+export function formatDate(
+  iso: string,
+  includeTime = true,
+  lang: LangCode = getCurrentLang()
+): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  return new Intl.DateTimeFormat('vi-VN', {
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'vi-VN', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -75,7 +92,7 @@ export function getSafeRedirectPath(raw: string | null): string {
   return '/'
 }
 
-const KNOWN_ERROR_MESSAGES: Record<string, string> = {
+const KNOWN_ERROR_MESSAGES_VI: Record<string, string> = {
   'Error.InvalidPassword': 'Mật khẩu không chính xác.',
   'Error.EmailNotFound': 'Email chưa được đăng ký trong hệ thống.',
   'Error.EmailAlreadyExists': 'Email này đã được sử dụng.',
@@ -117,8 +134,54 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
   'Error.LanguageAlreadyExists': 'Mã ngôn ngữ đã tồn tại.'
 }
 
-function translateMessage(msg: string): string {
-  return KNOWN_ERROR_MESSAGES[msg] ?? msg
+const KNOWN_ERROR_MESSAGES_EN: Record<string, string> = {
+  'Error.InvalidPassword': 'Incorrect password.',
+  'Error.EmailNotFound': 'Email is not registered.',
+  'Error.EmailAlreadyExists': 'This email is already in use.',
+  'Error.InvalidOTP': 'Invalid OTP code.',
+  'Error.OTPExpired': 'OTP code has expired. Please request a new one.',
+  'Error.FailedToSendOTP': 'Unable to send OTP email right now. Please try again later.',
+  'Error.InvalidTOTPAndCode': '2FA is enabled. Please enter your TOTP or email OTP code.',
+  'Error.InvalidTOTP': 'Invalid 2FA (TOTP) code.',
+  'Error.TOTPAlreadyEnabled': '2FA is already enabled.',
+  'Error.TOTPNotEnabled': '2FA is not enabled on this account.',
+  'Error.ConfirmPasswordNotMatch': 'Password confirmation does not match.',
+  'Error.UnauthorizedAccess': 'Invalid session or insufficient permissions.',
+  'Error.InvalidAccessToken': 'Your session has expired.',
+  'Error.MissingAccessToken': 'Please sign in to perform this action.',
+  'Error.RefreshTokenAlreadyUsed': 'Session expired. Please sign in again.',
+  'Error.FailedToGetGoogleUserInfo': 'Unable to retrieve Google account details.',
+  'Error.SKU.NotFound': 'Product variant (SKU) does not exist.',
+  'Error.SKU.OutOfStock': 'Insufficient stock for this item.',
+  'Error.OutOfStockSKU': 'Insufficient stock for this item.',
+  'Error.Product.NotFound': 'Product not found.',
+  'Error.ProductNotFound': 'Product not found.',
+  'Error.CartItem.NotFound': 'Cart item not found.',
+  'Error.NotFoundCartItem': 'Cart item not found.',
+  'Error.CartItem.InvalidQuantity': 'Requested quantity exceeds available stock.',
+  'Error.OrderNotFound': 'Order not found.',
+  'Error.CannotCancelOrder': 'Only Pending Payment orders can be cancelled.',
+  'Error.SKUNotBelongToShop': 'Product does not belong to the selected store.',
+  'Error.VersionConflict': 'Inventory changed concurrently. Please try again.',
+  'Error.NotFound': 'Requested resource was not found.',
+  'Error.UserAlreadyExists': 'User email already exists.',
+  'Error.RoleNotFound': 'Role not found.',
+  'Error.CannotUpdateOrDeleteYourself': 'Cannot update or delete your own account.',
+  'Error.CannotUpdateAdminUser': 'Not allowed to update an Administrator account.',
+  'Error.CannotDeleteAdminUser': 'Not allowed to delete an Administrator account.',
+  'Error.CannotSetAdminRoleToUser': 'Not allowed to assign the Administrator role.',
+  'Error.RoleAlreadyExists': 'Role name already exists.',
+  'Error.ProhibitedActionOnBaseRole': 'System default roles cannot be edited or deleted.',
+  'Error.PermissionAlreadyExists': 'This permission (path + method) already exists.',
+  'Error.LanguageAlreadyExists': 'Language code already exists.'
+}
+
+function getErrorMap(lang: LangCode): Record<string, string> {
+  return lang === 'en' ? KNOWN_ERROR_MESSAGES_EN : KNOWN_ERROR_MESSAGES_VI
+}
+
+function translateMessage(msg: string, lang: LangCode): string {
+  return getErrorMap(lang)[msg] ?? msg
 }
 
 export interface ParsedApiError {
@@ -127,18 +190,29 @@ export interface ParsedApiError {
   status?: number
 }
 
-export function parseApiError(error: unknown, fallback = 'Đã xảy ra lỗi. Vui lòng thử lại.'): ParsedApiError {
+export function parseApiError(
+  error: unknown,
+  fallback?: string,
+  lang: LangCode = getCurrentLang()
+): ParsedApiError {
+  const defaultFallback =
+    fallback ??
+    (lang === 'en' ? 'An error occurred. Please try again.' : 'Đã xảy ra lỗi. Vui lòng thử lại.')
+
   if (!axios.isAxiosError(error)) {
     if (error instanceof Error && error.message) {
       return { message: error.message, rawCodes: [] }
     }
-    return { message: fallback, rawCodes: [] }
+    return { message: defaultFallback, rawCodes: [] }
   }
 
   const status = error.response?.status
   if (status === 429) {
     return {
-      message: 'Bạn thao tác quá nhanh (429 Rate Limit). Vui lòng đợi vài giây rồi thử lại.',
+      message:
+        lang === 'en'
+          ? 'Too many requests (429 Rate Limit). Please wait a few seconds and try again.'
+          : 'Bạn thao tác quá nhanh (429 Rate Limit). Vui lòng đợi vài giây rồi thử lại.',
       rawCodes: ['RATE_LIMIT'],
       status
     }
@@ -146,7 +220,10 @@ export function parseApiError(error: unknown, fallback = 'Đã xảy ra lỗi. V
 
   if (!error.response) {
     return {
-      message: 'Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
+      message:
+        lang === 'en'
+          ? 'Cannot connect to server. Please check your network connection and try again.'
+          : 'Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
       rawCodes: ['NETWORK_ERROR']
     }
   }
@@ -157,8 +234,9 @@ export function parseApiError(error: unknown, fallback = 'Đã xảy ra lỗi. V
   } | undefined
 
   const msg = data?.message
+  const errorMap = getErrorMap(lang)
   if (typeof msg === 'string' && msg.trim()) {
-    return { message: translateMessage(msg), rawCodes: [msg], status }
+    return { message: translateMessage(msg, lang), rawCodes: [msg], status }
   }
 
   if (Array.isArray(msg) && msg.length > 0) {
@@ -169,12 +247,12 @@ export function parseApiError(error: unknown, fallback = 'Đã xảy ra lỗi. V
           .map((item) => {
             if (typeof item === 'string') {
               rawCodes.push(item)
-              return translateMessage(item)
+              return translateMessage(item, lang)
             }
             if (item && typeof item === 'object' && item.message) {
               rawCodes.push(item.message)
-              const text = translateMessage(item.message)
-              if (KNOWN_ERROR_MESSAGES[item.message]) return text
+              const text = translateMessage(item.message, lang)
+              if (errorMap[item.message]) return text
               return item.path ? `${item.path}: ${text}` : text
             }
             return ''
@@ -188,14 +266,86 @@ export function parseApiError(error: unknown, fallback = 'Đã xảy ra lỗi. V
   }
 
   if (typeof data?.error === 'string' && data.error.trim()) {
-    return { message: translateMessage(data.error), rawCodes: [data.error], status }
+    return { message: translateMessage(data.error, lang), rawCodes: [data.error], status }
   }
 
-  return { message: fallback, rawCodes: [], status }
+  return { message: defaultFallback, rawCodes: [], status }
 }
 
-export function getApiErrorMessage(error: unknown, fallback = 'Đã xảy ra lỗi. Vui lòng thử lại.'): string {
-  return parseApiError(error, fallback).message
+export function getApiErrorMessage(
+  error: unknown,
+  fallback?: string,
+  lang: LangCode = getCurrentLang()
+): string {
+  return parseApiError(error, fallback, lang).message
+}
+
+const ORDER_STATUS_STYLES: Record<
+  OrderStatus,
+  { vi: string; en: string; badgeClass: string; dotClass: string }
+> = {
+  PENDING_PAYMENT: {
+    vi: 'Chờ thanh toán',
+    en: 'Pending Payment',
+    badgeClass: 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20',
+    dotClass: 'bg-amber-500'
+  },
+  PENDING_PICKUP: {
+    vi: 'Chờ lấy hàng',
+    en: 'Pending Pickup',
+    badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-600/20',
+    dotClass: 'bg-sky-500'
+  },
+  PENDING_DELIVERY: {
+    vi: 'Đang giao',
+    en: 'In Delivery',
+    badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/20',
+    dotClass: 'bg-indigo-500'
+  },
+  DELIVERED: {
+    vi: 'Đã giao',
+    en: 'Delivered',
+    badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20',
+    dotClass: 'bg-emerald-500'
+  },
+  RETURNED: {
+    vi: 'Trả hàng',
+    en: 'Returned',
+    badgeClass: 'bg-purple-50 text-purple-700 ring-1 ring-purple-600/20',
+    dotClass: 'bg-purple-500'
+  },
+  CANCELLED: {
+    vi: 'Đã hủy',
+    en: 'Cancelled',
+    badgeClass: 'bg-stone-100 text-stone-600 ring-1 ring-stone-500/20',
+    dotClass: 'bg-stone-400'
+  }
+}
+
+export function getOrderStatusMeta(
+  status: OrderStatus,
+  lang: LangCode = getCurrentLang()
+): { label: string; badgeClass: string; dotClass: string } {
+  const entry = ORDER_STATUS_STYLES[status]
+  return {
+    label: entry[lang],
+    badgeClass: entry.badgeClass,
+    dotClass: entry.dotClass
+  }
+}
+
+export function getOrderStatusTabs(
+  lang: LangCode = getCurrentLang()
+): Array<{ key: OrderStatus | 'ALL'; label: string }> {
+  return [
+    { key: 'ALL', label: lang === 'en' ? 'All' : 'Tất cả' },
+    { key: 'PENDING_PAYMENT', label: ORDER_STATUS_STYLES.PENDING_PAYMENT[lang] },
+    { key: 'PENDING_PICKUP', label: ORDER_STATUS_STYLES.PENDING_PICKUP[lang] },
+    { key: 'PENDING_DELIVERY', label: ORDER_STATUS_STYLES.PENDING_DELIVERY[lang] },
+    { key: 'DELIVERED', label: ORDER_STATUS_STYLES.DELIVERED[lang] },
+    { key: 'RETURNED', label: ORDER_STATUS_STYLES.RETURNED[lang] },
+    { key: 'CANCELLED', label: ORDER_STATUS_STYLES.CANCELLED[lang] }
+  ]
 }
 
 export const ORDER_STATUS_META: Record<
@@ -203,43 +353,36 @@ export const ORDER_STATUS_META: Record<
   { label: string; badgeClass: string; dotClass: string }
 > = {
   PENDING_PAYMENT: {
-    label: 'Chờ thanh toán',
-    badgeClass: 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20',
-    dotClass: 'bg-amber-500'
+    label: ORDER_STATUS_STYLES.PENDING_PAYMENT.vi,
+    badgeClass: ORDER_STATUS_STYLES.PENDING_PAYMENT.badgeClass,
+    dotClass: ORDER_STATUS_STYLES.PENDING_PAYMENT.dotClass
   },
   PENDING_PICKUP: {
-    label: 'Chờ lấy hàng',
-    badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-600/20',
-    dotClass: 'bg-sky-500'
+    label: ORDER_STATUS_STYLES.PENDING_PICKUP.vi,
+    badgeClass: ORDER_STATUS_STYLES.PENDING_PICKUP.badgeClass,
+    dotClass: ORDER_STATUS_STYLES.PENDING_PICKUP.dotClass
   },
   PENDING_DELIVERY: {
-    label: 'Đang giao',
-    badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/20',
-    dotClass: 'bg-indigo-500'
+    label: ORDER_STATUS_STYLES.PENDING_DELIVERY.vi,
+    badgeClass: ORDER_STATUS_STYLES.PENDING_DELIVERY.badgeClass,
+    dotClass: ORDER_STATUS_STYLES.PENDING_DELIVERY.dotClass
   },
   DELIVERED: {
-    label: 'Đã giao',
-    badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20',
-    dotClass: 'bg-emerald-500'
+    label: ORDER_STATUS_STYLES.DELIVERED.vi,
+    badgeClass: ORDER_STATUS_STYLES.DELIVERED.badgeClass,
+    dotClass: ORDER_STATUS_STYLES.DELIVERED.dotClass
   },
   RETURNED: {
-    label: 'Trả hàng',
-    badgeClass: 'bg-purple-50 text-purple-700 ring-1 ring-purple-600/20',
-    dotClass: 'bg-purple-500'
+    label: ORDER_STATUS_STYLES.RETURNED.vi,
+    badgeClass: ORDER_STATUS_STYLES.RETURNED.badgeClass,
+    dotClass: ORDER_STATUS_STYLES.RETURNED.dotClass
   },
   CANCELLED: {
-    label: 'Đã hủy',
-    badgeClass: 'bg-stone-100 text-stone-600 ring-1 ring-stone-500/20',
-    dotClass: 'bg-stone-400'
+    label: ORDER_STATUS_STYLES.CANCELLED.vi,
+    badgeClass: ORDER_STATUS_STYLES.CANCELLED.badgeClass,
+    dotClass: ORDER_STATUS_STYLES.CANCELLED.dotClass
   }
 }
 
-export const ORDER_STATUS_TABS: Array<{ key: OrderStatus | 'ALL'; label: string }> = [
-  { key: 'ALL', label: 'Tất cả' },
-  { key: 'PENDING_PAYMENT', label: 'Chờ thanh toán' },
-  { key: 'PENDING_PICKUP', label: 'Chờ lấy hàng' },
-  { key: 'PENDING_DELIVERY', label: 'Đang giao' },
-  { key: 'DELIVERED', label: 'Đã giao' },
-  { key: 'RETURNED', label: 'Trả hàng' },
-  { key: 'CANCELLED', label: 'Đã hủy' }
-]
+export const ORDER_STATUS_TABS: Array<{ key: OrderStatus | 'ALL'; label: string }> =
+  getOrderStatusTabs('vi')

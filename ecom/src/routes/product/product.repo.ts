@@ -61,10 +61,30 @@ export class ProductRepo {
       }
     }
     if (name) {
-      where.name = {
-        contains: name,
-        mode: 'insensitive',
-      }
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          OR: [
+            {
+              name: {
+                contains: name,
+                mode: 'insensitive',
+              },
+            },
+            {
+              productTranslations: {
+                some: {
+                  deletedAt: null,
+                  name: {
+                    contains: name,
+                    mode: 'insensitive',
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ]
     }
     if (brandIds && brandIds.length > 0) {
       where.brandId = {

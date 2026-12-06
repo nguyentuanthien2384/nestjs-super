@@ -23,6 +23,7 @@ import ProductsAdminTab from '../components/admin/ProductsAdminTab'
 import RolesAdminTab from '../components/admin/RolesAdminTab'
 import UsersAdminTab from '../components/admin/UsersAdminTab'
 import { useAuth } from '../contexts/AuthContext'
+import { useI18n, type TranslationKey } from '../lib/i18n'
 
 type AdminTabKey =
   | 'products'
@@ -35,23 +36,24 @@ type AdminTabKey =
 
 interface TabDef {
   key: AdminTabKey
-  label: string
+  labelKey: TranslationKey
   pathPrefix: string
   icon: typeof Package
 }
 
 const ALL_TABS: TabDef[] = [
-  { key: 'products', label: 'Sản phẩm', pathPrefix: '/manage-product', icon: Package },
-  { key: 'brands', label: 'Thương hiệu', pathPrefix: '/brands', icon: Tag },
-  { key: 'categories', label: 'Danh mục', pathPrefix: '/categories', icon: FolderTree },
-  { key: 'users', label: 'Người dùng', pathPrefix: '/users', icon: Users },
-  { key: 'roles', label: 'Vai trò', pathPrefix: '/roles', icon: Shield },
-  { key: 'permissions', label: 'Phân quyền', pathPrefix: '/permissions', icon: KeyRound },
-  { key: 'languages', label: 'Ngôn ngữ', pathPrefix: '/languages', icon: Globe }
+  { key: 'products', labelKey: 'admin.tabProducts', pathPrefix: '/manage-product', icon: Package },
+  { key: 'brands', labelKey: 'admin.tabBrands', pathPrefix: '/brands', icon: Tag },
+  { key: 'categories', labelKey: 'admin.tabCategories', pathPrefix: '/categories', icon: FolderTree },
+  { key: 'users', labelKey: 'admin.tabUsers', pathPrefix: '/users', icon: Users },
+  { key: 'roles', labelKey: 'admin.tabRoles', pathPrefix: '/roles', icon: Shield },
+  { key: 'permissions', labelKey: 'admin.tabPermissions', pathPrefix: '/permissions', icon: KeyRound },
+  { key: 'languages', labelKey: 'admin.tabLanguages', pathPrefix: '/languages', icon: Globe }
 ]
 
 export default function AdminPage() {
   const { user, isAuthenticated, isLoading, refreshProfile } = useAuth()
+  const { t } = useI18n()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const visibleTabs = useMemo(() => {
@@ -82,7 +84,7 @@ export default function AdminPage() {
     return (
       <div className="flex min-h-[55vh] flex-col items-center justify-center gap-3 rounded-3xl border border-stone-200/80 bg-white">
         <Loader2 className="h-7 w-7 animate-spin text-orange-600" />
-        <p className="text-sm text-stone-500">Đang tải thông tin quyền truy cập…</p>
+        <p className="text-sm text-stone-500">{t('admin.loadingPerms')}</p>
       </div>
     )
   }
@@ -90,17 +92,15 @@ export default function AdminPage() {
   if (isAuthenticated && !user) {
     return (
       <div className="flex min-h-[55vh] flex-col items-center justify-center rounded-3xl border border-stone-200/80 bg-white px-6 py-16 text-center">
-        <p className="text-base font-bold text-stone-900">Không thể tải thông tin tài khoản</p>
-        <p className="mt-1 text-sm text-stone-500">
-          Vui lòng thử tải lại để xác minh quyền truy cập quản trị.
-        </p>
+        <p className="text-base font-bold text-stone-900">{t('admin.profileErrorTitle')}</p>
+        <p className="mt-1 text-sm text-stone-500">{t('admin.profileErrorDesc')}</p>
         <button
           type="button"
           onClick={() => void refreshProfile()}
           className="mt-5 inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-orange-700"
         >
           <RefreshCw className="h-4 w-4" />
-          Thử lại
+          {t('common.retry')}
         </button>
       </div>
     )
@@ -112,18 +112,14 @@ export default function AdminPage() {
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600">
           <ShieldAlert className="h-7 w-7" />
         </div>
-        <h1 className="mt-4 text-xl font-extrabold text-stone-900">
-          Bạn không có quyền truy cập khu vực quản trị
-        </h1>
-        <p className="mt-1 max-w-md text-sm text-stone-500">
-          Khu vực này chỉ dành cho tài khoản Quản trị viên (ADMIN) hoặc Người bán (SELLER).
-        </p>
+        <h1 className="mt-4 text-xl font-extrabold text-stone-900">{t('admin.noAccessTitle')}</h1>
+        <p className="mt-1 max-w-md text-sm text-stone-500">{t('admin.noAccessDesc')}</p>
         <Link
           to="/"
           className="mt-6 inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-orange-700"
         >
           <ArrowLeft className="h-4 w-4" />
-          Quay về trang chủ
+          {t('common.backHome')}
         </Link>
       </div>
     )
@@ -136,10 +132,10 @@ export default function AdminPage() {
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-stone-900">
             <LayoutDashboard className="h-6 w-6 text-orange-600" />
-            Quản trị cửa hàng &amp; hệ thống
+            {t('admin.title')}
           </h1>
           <p className="mt-0.5 text-sm text-stone-500">
-            Quản lý sản phẩm, danh mục, thương hiệu và phân quyền truy cập ({user?.role.name})
+            {t('admin.subtitle', { role: user?.role.name ?? '' })}
           </p>
         </div>
 
@@ -148,7 +144,7 @@ export default function AdminPage() {
           className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:text-orange-600"
         >
           <Upload className="h-3.5 w-3.5" />
-          Thư viện tải ảnh
+          {t('nav.uploadLibrary')}
         </Link>
       </div>
 
@@ -170,7 +166,7 @@ export default function AdminPage() {
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                {tab.label}
+                {t(tab.labelKey)}
               </button>
             )
           })}
@@ -190,4 +186,3 @@ export default function AdminPage() {
     </div>
   )
 }
-

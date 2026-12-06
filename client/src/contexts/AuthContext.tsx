@@ -30,6 +30,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLangState(next)
   }, [])
 
+  useEffect(() => {
+    document.documentElement.lang = lang
+    document.title = lang === 'en' ? 'Duoc Ecom — Online Shopping' : 'Duoc Ecom — Mua sắm trực tuyến'
+  }, [lang])
+
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
     const token = localStorage.getItem('accessToken')
     if (!token) {

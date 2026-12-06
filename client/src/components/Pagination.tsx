@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useI18n } from '../lib/i18n'
 
 interface PaginationProps {
   page: number
@@ -21,12 +22,13 @@ function buildPages(current: number, total: number): Array<number | 'ellipsis'> 
 }
 
 export default function Pagination({ page, totalPages, onPageChange }: PaginationProps) {
+  const { t } = useI18n()
   if (totalPages <= 1) return null
 
   const items = buildPages(page, totalPages)
 
   return (
-    <nav aria-label="Phân trang" className="mt-8 flex items-center justify-center gap-1.5">
+    <nav aria-label={t('pagination.aria')} className="mt-8 flex items-center justify-center gap-1.5">
       <button
         type="button"
         disabled={page <= 1}
@@ -34,7 +36,7 @@ export default function Pagination({ page, totalPages, onPageChange }: Paginatio
         className="inline-flex h-9 items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-45"
       >
         <ChevronLeft className="h-4 w-4" />
-        <span className="hidden sm:inline">Trước</span>
+        <span className="hidden sm:inline">{t('pagination.prev')}</span>
       </button>
 
       {items.map((item, idx) =>
@@ -65,7 +67,7 @@ export default function Pagination({ page, totalPages, onPageChange }: Paginatio
         onClick={() => onPageChange(page + 1)}
         className="inline-flex h-9 items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-45"
       >
-        <span className="hidden sm:inline">Sau</span>
+        <span className="hidden sm:inline">{t('pagination.next')}</span>
         <ChevronRight className="h-4 w-4" />
       </button>
     </nav>

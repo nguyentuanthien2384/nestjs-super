@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
@@ -19,17 +19,17 @@ import {
 import Pagination from '../components/Pagination'
 import ProductImage from '../components/ProductImage'
 import StarRating from '../components/StarRating'
-import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import {
   formatCurrency,
   formatDate,
   getApiErrorMessage,
   getLocalizedProductName,
-  getValidImageUrl,
-  ORDER_STATUS_META,
-  ORDER_STATUS_TABS
+  getOrderStatusMeta,
+  getOrderStatusTabs,
+  getValidImageUrl
 } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
 import type {
   MediaType,
@@ -55,9 +55,11 @@ interface ReviewTarget {
 }
 
 export default function OrdersPage() {
-  const { lang } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
+
+  const statusTabs = useMemo(() => getOrderStatusTabs(lang), [lang])
 
   const rawStatus = searchParams.get('status') as OrderStatus | null
   const statusParam = rawStatus && VALID_ORDER_STATUSES.has(rawStatus) ? rawStatus : null
@@ -102,15 +104,15 @@ export default function OrdersPage() {
       setTotalItems(res.data.totalItems)
       setTotalPages(Math.max(1, res.data.totalPages))
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể tải danh sách đơn hàng.'))
+      setError(getApiErrorMessage(err, t('orders.loadError'), lang))
     } finally {
       setIsLoading(false)
     }
-  }, [page, statusParam])
+  }, [page, statusParam, lang, t])
 
   useEffect(() => {
     void fetchOrders()
-  }, [fetchOrders, lang])
+  }, [fetchOrders])
 
   const setStatusTab = (key: OrderStatus | 'ALL') => {
     const next = new URLSearchParams()
@@ -135,7 +137,7 @@ export default function OrdersPage() {
       setDetailOrder(res.data)
     } catch (err) {
       if (detailRequestIdRef.current !== reqId) return
-      toast.error(getApiErrorMessage(err, 'Không thể tải chi tiết đơn hàng.'))
+      toast.error(getApiErrorMessage(err, t('orders.detailLoadError'), lang))
     } finally {
       if (detailRequestIdRef.current === reqId) {
         setDetailLoading(false)
@@ -148,14 +150,14 @@ export default function OrdersPage() {
     setIsCancelling(true)
     try {
       await http.put(`/orders/${cancelOrderId}`, {})
-      toast.success(`Đã hủy đơn hàng #${cancelOrderId}.`)
+      toast.success(t('orders.cancelledSuccess', { id: cancelOrderId }))
       setCancelOrderId(null)
       if (detailOrder?.id === cancelOrderId) {
         setDetailOrder(null)
       }
       await fetchOrders()
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể hủy đơn hàng.'))
+      toast.error(getApiErrorMessage(err, t('orders.cancelFailed'), lang))
     } finally {
       setIsCancelling(false)
     }
@@ -173,7 +175,7 @@ export default function OrdersPage() {
   const handleAddReviewImage = () => {
     const valid = getValidImageUrl(reviewImageInput)
     if (!valid) {
-      toast.warning('Vui lòng nhập URL hợp lệ (bắt đầu bằng http:// hoặc https://).')
+      toast.warning(t('product.invalidUrlWarn'))
       return
     }
     if (reviewMedias.some((m) => m.url === valid)) return
@@ -186,7 +188,7 @@ export default function OrdersPage() {
     if (!reviewTarget || reviewTarget.item.productId === null) return
     const content = reviewContent.trim()
     if (!content) {
-      toast.warning('Vui lòng nhập nội dung đánh giá.')
+      toast.warning(t('product.reviewContentRequired'))
       return
     }
     setIsReviewing(true)
@@ -198,10 +200,10 @@ export default function OrdersPage() {
         content,
         medias: reviewMedias
       })
-      toast.success('Gửi đánh giá sản phẩm thành công!')
+      toast.success(t('orders.reviewSent'))
       setReviewTarget(null)
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể gửi đánh giá (có thể bạn đã đánh giá rồi).'))
+      toast.error(getApiErrorMessage(err, t('orders.reviewSendFailed'), lang))
     } finally {
       setIsReviewing(false)
     }
@@ -210,9 +212,9 @@ export default function OrdersPage() {
   const copyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code)
-      toast.success(`Đã sao chép mã: ${code}`)
+      toast.success(t('orders.copiedCode', { code }))
     } catch {
-      toast.error('Không thể sao chép.')
+      toast.error(t('orders.copyShortFail'))
     }
   }
 
@@ -222,11 +224,10 @@ export default function OrdersPage() {
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-stone-900">
             <PackageCheck className="h-6 w-6 text-orange-600" />
-            Đơn mua của tôi
+            {t('orders.title')}
           </h1>
           <p className="mt-0.5 text-sm text-stone-500">
-            Theo dõi trạng thái, hủy đơn chờ thanh toán và gửi đánh giá khi đã nhận hàng ({totalItems}{' '}
-            đơn)
+            {t('orders.subtitle', { count: totalItems })}
           </p>
         </div>
       </div>
@@ -234,7 +235,7 @@ export default function OrdersPage() {
       {/* Status tabs */}
       <div className="overflow-x-auto rounded-2xl border border-stone-200/80 bg-white p-2">
         <div className="flex min-w-max gap-1">
-          {ORDER_STATUS_TABS.map((tab) => {
+          {statusTabs.map((tab) => {
             const active = (tab.key === 'ALL' && !statusParam) || statusParam === tab.key
             return (
               <button
@@ -258,7 +259,7 @@ export default function OrdersPage() {
       {isLoading ? (
         <div className="flex min-h-[38vh] flex-col items-center justify-center gap-3 rounded-3xl border border-stone-200 bg-white">
           <Loader2 className="h-7 w-7 animate-spin text-orange-600" />
-          <p className="text-sm text-stone-500">Đang tải đơn hàng…</p>
+          <p className="text-sm text-stone-500">{t('orders.loading')}</p>
         </div>
       ) : error ? (
         <div className="rounded-3xl border border-red-200 bg-white px-6 py-12 text-center">
@@ -268,29 +269,27 @@ export default function OrdersPage() {
             onClick={() => void fetchOrders()}
             className="mt-3 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white"
           >
-            Thử lại
+            {t('common.retry')}
           </button>
         </div>
       ) : orders.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-stone-200/80 bg-white px-6 py-16 text-center">
           <PackageCheck className="h-10 w-10 text-stone-300" />
-          <h2 className="text-base font-bold text-stone-900">Chưa có đơn hàng nào</h2>
+          <h2 className="text-base font-bold text-stone-900">{t('orders.emptyTitle')}</h2>
           <p className="text-sm text-stone-500">
-            {statusParam
-              ? 'Không có đơn hàng ở trạng thái này.'
-              : 'Bạn chưa đặt đơn hàng nào. Hãy mua sắm ngay!'}
+            {statusParam ? t('orders.emptyFiltered') : t('orders.emptyAll')}
           </p>
           <Link
             to="/"
             className="mt-1 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
           >
-            Đi mua sắm
+            {t('orders.goShopping')}
           </Link>
         </div>
       ) : (
         <div className="space-y-4">
           {orders.map((order) => {
-            const meta = ORDER_STATUS_META[order.status]
+            const meta = getOrderStatusMeta(order.status, lang)
             const orderTotal = order.items.reduce((sum, i) => sum + i.skuPrice * i.quantity, 0)
             const payCode = `DH${order.paymentId}`
 
@@ -302,13 +301,15 @@ export default function OrdersPage() {
                 {/* Header */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 bg-stone-50/70 px-4 py-3 sm:px-5">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
-                    <span className="font-bold text-stone-900">Đơn #{order.id}</span>
+                    <span className="font-bold text-stone-900">
+                      {t('orders.orderNumber', { id: order.id })}
+                    </span>
                     <span className="text-stone-400">·</span>
-                    <span className="text-stone-500">{formatDate(order.createdAt)}</span>
+                    <span className="text-stone-500">{formatDate(order.createdAt, true, lang)}</span>
                     <button
                       type="button"
                       onClick={() => void copyCode(payCode)}
-                      title="Sao chép mã thanh toán"
+                      title={t('orders.copyPayCode')}
                       className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-mono text-xs font-semibold text-stone-600 ring-1 ring-stone-200 hover:text-orange-600"
                     >
                       {payCode}
@@ -360,14 +361,14 @@ export default function OrdersPage() {
                               </p>
                             )}
                             <p className="mt-0.5 text-xs text-stone-500">
-                              Phân loại: {item.skuValue} · ×{item.quantity}
+                              {t('cart.variantLabel', { value: item.skuValue })} · ×{item.quantity}
                             </p>
                           </div>
                         </div>
 
                         <div className="flex items-center justify-between gap-3 sm:justify-end">
                           <span className="text-sm font-bold text-stone-800">
-                            {formatCurrency(item.skuPrice * item.quantity)}
+                            {formatCurrency(item.skuPrice * item.quantity, lang)}
                           </span>
                           {order.status === 'DELIVERED' && item.productId !== null && (
                             <button
@@ -376,7 +377,7 @@ export default function OrdersPage() {
                               className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
                             >
                               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                              Đánh giá
+                              {t('orders.reviewBtn')}
                             </button>
                           )}
                         </div>
@@ -388,9 +389,9 @@ export default function OrdersPage() {
                 {/* Footer */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 bg-stone-50/40 px-4 py-3 sm:px-5">
                   <div className="text-sm">
-                    <span className="text-stone-500">Tổng tiền: </span>
+                    <span className="text-stone-500">{t('orders.totalLabel')} </span>
                     <span className="text-base font-extrabold text-orange-600">
-                      {formatCurrency(orderTotal)}
+                      {formatCurrency(orderTotal, lang)}
                     </span>
                   </div>
 
@@ -401,7 +402,7 @@ export default function OrdersPage() {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-stone-50"
                     >
                       <Eye className="h-3.5 w-3.5" />
-                      Chi tiết
+                      {t('orders.detailBtn')}
                     </button>
                     {order.status === 'PENDING_PAYMENT' && (
                       <button
@@ -410,7 +411,7 @@ export default function OrdersPage() {
                         className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100"
                       >
                         <XCircle className="h-3.5 w-3.5" />
-                        Hủy đơn
+                        {t('orders.cancelBtn')}
                       </button>
                     )}
                   </div>
@@ -434,7 +435,7 @@ export default function OrdersPage() {
                 setDetailOrder(null)
                 setDetailLoading(false)
               }}
-              aria-label="Đóng"
+              aria-label={t('common.close')}
               className="absolute right-4 top-4 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
             >
               <X className="h-5 w-5" />
@@ -443,91 +444,97 @@ export default function OrdersPage() {
             {detailLoading || !detailOrder ? (
               <div className="flex flex-col items-center justify-center gap-3 py-12">
                 <Loader2 className="h-7 w-7 animate-spin text-orange-600" />
-                <p className="text-sm text-stone-500">Đang tải chi tiết đơn hàng…</p>
+                <p className="text-sm text-stone-500">{t('orders.loadingDetail')}</p>
               </div>
             ) : (
-              <div className="space-y-5">
-                <div>
-                  <h2 className="text-lg font-extrabold text-stone-900">
-                    Chi tiết đơn hàng #{detailOrder.id}
-                  </h2>
-                  <p className="mt-0.5 text-xs text-stone-500">
-                    Đặt lúc {formatDate(detailOrder.createdAt)} · Mã thanh toán:{' '}
-                    <span className="font-mono font-semibold text-orange-700">
-                      DH{detailOrder.paymentId}
-                    </span>
-                  </p>
-                  <span
-                    className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${ORDER_STATUS_META[detailOrder.status].badgeClass}`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${ORDER_STATUS_META[detailOrder.status].dotClass}`}
-                    />
-                    {ORDER_STATUS_META[detailOrder.status].label}
-                  </span>
-                </div>
-
-                {/* Receiver info */}
-                <div className="space-y-2 rounded-2xl bg-stone-50 p-4 text-sm">
-                  <p className="text-xs font-bold uppercase tracking-wider text-stone-400">
-                    Thông tin nhận hàng
-                  </p>
-                  <p className="flex items-center gap-2 font-semibold text-stone-900">
-                    <User className="h-4 w-4 text-stone-400" />
-                    {detailOrder.receiver.name}
-                  </p>
-                  <p className="flex items-center gap-2 text-stone-700">
-                    <Phone className="h-4 w-4 text-stone-400" />
-                    {detailOrder.receiver.phone}
-                  </p>
-                  <p className="flex items-start gap-2 text-stone-700">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" />
-                    {detailOrder.receiver.address}
-                  </p>
-                </div>
-
-                {/* Items */}
-                <div className="divide-y divide-stone-100 rounded-2xl border border-stone-200 px-4">
-                  {detailOrder.items.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between gap-3 py-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <ProductImage
-                          src={item.image}
-                          alt={item.productName}
-                          seed={item.productId ?? item.id}
-                          compact
-                          className="h-12 w-12 shrink-0"
-                          roundedClass="rounded-lg"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-stone-900">
-                            {getLocalizedProductName(
-                              item.productName,
-                              item.productTranslations,
-                              lang
-                            )}
-                          </p>
-                          <p className="text-xs text-stone-500">
-                            {item.skuValue} · {formatCurrency(item.skuPrice)} × {item.quantity}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-sm font-bold text-stone-900">
-                        {formatCurrency(item.skuPrice * item.quantity)}
+              (() => {
+                const detailMeta = getOrderStatusMeta(detailOrder.status, lang)
+                return (
+                  <div className="space-y-5">
+                    <div>
+                      <h2 className="text-lg font-extrabold text-stone-900">
+                        {t('orders.detailTitle', { id: detailOrder.id })}
+                      </h2>
+                      <p className="mt-0.5 text-xs text-stone-500">
+                        {t('orders.placedAt', { date: formatDate(detailOrder.createdAt, true, lang) })}{' '}
+                        <span className="font-mono font-semibold text-orange-700">
+                          DH{detailOrder.paymentId}
+                        </span>
+                      </p>
+                      <span
+                        className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${detailMeta.badgeClass}`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${detailMeta.dotClass}`} />
+                        {detailMeta.label}
                       </span>
                     </div>
-                  ))}
-                </div>
 
-                <div className="flex items-center justify-between border-t border-stone-100 pt-3">
-                  <span className="text-sm font-semibold text-stone-600">Tổng cộng</span>
-                  <span className="text-xl font-extrabold text-orange-600">
-                    {formatCurrency(
-                      detailOrder.items.reduce((s, i) => s + i.skuPrice * i.quantity, 0)
-                    )}
-                  </span>
-                </div>
-              </div>
+                    {/* Receiver info */}
+                    <div className="space-y-2 rounded-2xl bg-stone-50 p-4 text-sm">
+                      <p className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                        {t('orders.receiverInfo')}
+                      </p>
+                      <p className="flex items-center gap-2 font-semibold text-stone-900">
+                        <User className="h-4 w-4 text-stone-400" />
+                        {detailOrder.receiver.name}
+                      </p>
+                      <p className="flex items-center gap-2 text-stone-700">
+                        <Phone className="h-4 w-4 text-stone-400" />
+                        {detailOrder.receiver.phone}
+                      </p>
+                      <p className="flex items-start gap-2 text-stone-700">
+                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" />
+                        {detailOrder.receiver.address}
+                      </p>
+                    </div>
+
+                    {/* Items */}
+                    <div className="divide-y divide-stone-100 rounded-2xl border border-stone-200 px-4">
+                      {detailOrder.items.map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-3 py-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <ProductImage
+                              src={item.image}
+                              alt={item.productName}
+                              seed={item.productId ?? item.id}
+                              compact
+                              className="h-12 w-12 shrink-0"
+                              roundedClass="rounded-lg"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-stone-900">
+                                {getLocalizedProductName(
+                                  item.productName,
+                                  item.productTranslations,
+                                  lang
+                                )}
+                              </p>
+                              <p className="text-xs text-stone-500">
+                                {item.skuValue} · {formatCurrency(item.skuPrice, lang)} × {item.quantity}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="shrink-0 text-sm font-bold text-stone-900">
+                            {formatCurrency(item.skuPrice * item.quantity, lang)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-stone-100 pt-3">
+                      <span className="text-sm font-semibold text-stone-600">
+                        {t('orders.grandTotal')}
+                      </span>
+                      <span className="text-xl font-extrabold text-orange-600">
+                        {formatCurrency(
+                          detailOrder.items.reduce((s, i) => s + i.skuPrice * i.quantity, 0),
+                          lang
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })()
             )}
           </div>
         </div>
@@ -542,13 +549,15 @@ export default function OrdersPage() {
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-stone-900">Xác nhận hủy đơn?</h3>
-                <p className="text-xs text-stone-500">Đơn hàng #{cancelOrderId}</p>
+                <h3 className="text-base font-bold text-stone-900">
+                  {t('orders.cancelConfirmTitle')}
+                </h3>
+                <p className="text-xs text-stone-500">
+                  {t('orders.orderFullNumber', { id: cancelOrderId })}
+                </p>
               </div>
             </div>
-            <p className="mt-4 text-sm text-stone-600">
-              Bạn chắc chắn muốn hủy đơn hàng này? Thao tác không thể hoàn tác.
-            </p>
+            <p className="mt-4 text-sm text-stone-600">{t('orders.cancelConfirmDesc')}</p>
             <div className="mt-5 flex gap-2.5">
               <button
                 type="button"
@@ -556,7 +565,7 @@ export default function OrdersPage() {
                 onClick={() => setCancelOrderId(null)}
                 className="flex-1 rounded-xl border border-stone-200 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
               >
-                Quay lại
+                {t('common.back')}
               </button>
               <button
                 type="button"
@@ -565,7 +574,7 @@ export default function OrdersPage() {
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 py-2.5 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
               >
                 {isCancelling && <Loader2 className="h-4 w-4 animate-spin" />}
-                Hủy đơn
+                {t('orders.cancelBtn')}
               </button>
             </div>
           </div>
@@ -579,15 +588,15 @@ export default function OrdersPage() {
             <button
               type="button"
               onClick={() => setReviewTarget(null)}
-              aria-label="Đóng"
+              aria-label={t('common.close')}
               className="absolute right-4 top-4 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
             >
               <X className="h-4 w-4" />
             </button>
 
-            <h2 className="text-lg font-extrabold text-stone-900">Đánh giá sản phẩm</h2>
+            <h2 className="text-lg font-extrabold text-stone-900">{t('orders.writeReviewTitle')}</h2>
             <p className="mt-0.5 text-xs text-stone-500">
-              Đơn #{reviewTarget.orderId} ·{' '}
+              {t('orders.orderNumber', { id: reviewTarget.orderId })} ·{' '}
               {getLocalizedProductName(
                 reviewTarget.item.productName,
                 reviewTarget.item.productTranslations,
@@ -599,7 +608,7 @@ export default function OrdersPage() {
             <form onSubmit={(e) => void submitReview(e)} className="mt-5 space-y-4">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  Mức độ hài lòng
+                  {t('orders.satisfactionLabel')}
                 </label>
                 <StarRating
                   value={reviewRating}
@@ -611,21 +620,21 @@ export default function OrdersPage() {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  Nhận xét của bạn
+                  {t('orders.yourReviewLabel')}
                 </label>
                 <textarea
                   required
                   rows={4}
                   value={reviewContent}
                   onChange={(e) => setReviewContent(e.target.value)}
-                  placeholder="Chia sẻ trải nghiệm về chất lượng sản phẩm, kích thước, giao hàng…"
+                  placeholder={t('orders.reviewPlaceholder')}
                   className="w-full rounded-xl border border-stone-200 bg-stone-50 p-3 text-sm text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
                 />
               </div>
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  URL ảnh/video đính kèm (tùy chọn)
+                  {t('orders.attachMediaLabel')}
                 </label>
                 <div className="flex gap-2">
                   <select
@@ -633,8 +642,8 @@ export default function OrdersPage() {
                     onChange={(e) => setReviewMediaType(e.target.value as MediaType)}
                     className="h-9 rounded-xl border border-stone-200 bg-stone-50 px-2 text-xs font-semibold text-stone-700"
                   >
-                    <option value="IMAGE">Ảnh</option>
-                    <option value="VIDEO">Video</option>
+                    <option value="IMAGE">{t('product.mediaTypeImage')}</option>
+                    <option value="VIDEO">{t('product.mediaTypeVideo')}</option>
                   </select>
                   <div className="relative flex-1">
                     <ImagePlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -652,7 +661,7 @@ export default function OrdersPage() {
                     className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Thêm
+                    {t('common.add')}
                   </button>
                 </div>
                 {reviewMedias.length > 0 && (
@@ -687,7 +696,7 @@ export default function OrdersPage() {
                   onClick={() => setReviewTarget(null)}
                   className="flex-1 rounded-xl border border-stone-200 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
                 >
-                  Hủy
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -695,7 +704,7 @@ export default function OrdersPage() {
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-600 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
                 >
                   {isReviewing && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Gửi đánh giá
+                  {t('orders.submitReview')}
                 </button>
               </div>
             </form>

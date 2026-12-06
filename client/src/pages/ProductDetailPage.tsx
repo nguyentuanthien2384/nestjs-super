@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   ArrowLeft,
@@ -35,6 +35,7 @@ import {
   getLocalizedProductName,
   getValidImageUrl
 } from '../lib/format'
+import { translateVariantAxis, useI18n } from '../lib/i18n'
 import http from '../lib/http'
 import type { MediaType, PaginatedRes, ProductDetail, Review, SKU, Variant } from '../types/api'
 
@@ -52,7 +53,8 @@ function findOptionsForSkuValue(variants: Variant[], skuValue: string): string[]
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>()
   const navigate = useNavigate()
-  const { user, isAuthenticated, lang } = useAuth()
+  const { user, isAuthenticated } = useAuth()
+  const { lang, t } = useI18n()
   const { addToCart } = useCart()
   const toast = useToast()
 
@@ -64,6 +66,7 @@ export default function ProductDetailPage() {
   const [activeImage, setActiveImage] = useState<string | null>(null)
   const [quantity, setQuantity] = useState(1)
   const [isAdding, setIsAdding] = useState(false)
+  const productReqIdRef = useRef(0)
 
   // Reviews
   const [reviews, setReviews] = useState<Review[]>([])
@@ -85,8 +88,9 @@ export default function ProductDetailPage() {
   const numericId = Number(productId)
 
   const loadProduct = useCallback(async () => {
+    const reqId = ++productReqIdRef.current
     if (!Number.isInteger(numericId) || numericId <= 0) {
-      setError('Mã sản phẩm không hợp lệ.')
+      setError(t('product.invalidId'))
       setIsLoading(false)
       return
     }
@@ -94,6 +98,7 @@ export default function ProductDetailPage() {
     setError(null)
     try {
       const res = await http.get<ProductDetail>(`/products/${numericId}`)
+      if (productReqIdRef.current !== reqId) return
       const data = res.data
       setProduct(data)
       setQuantity(1)
@@ -116,11 +121,14 @@ export default function ProductDetailPage() {
       const firstValid = data.images.map((u) => getValidImageUrl(u)).find(Boolean) ?? null
       setActiveImage(firstValid)
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể tải chi tiết sản phẩm.'))
+      if (productReqIdRef.current !== reqId) return
+      setError(getApiErrorMessage(err, t('product.loadError'), lang))
     } finally {
-      setIsLoading(false)
+      if (productReqIdRef.current === reqId) {
+        setIsLoading(false)
+      }
     }
-  }, [numericId])
+  }, [numericId, lang, t])
 
   const loadReviews = useCallback(async () => {
     if (!Number.isInteger(numericId) || numericId <= 0) return
@@ -142,7 +150,7 @@ export default function ProductDetailPage() {
   useEffect(() => {
     setReviewPage(1)
     void loadProduct()
-  }, [loadProduct, lang])
+  }, [loadProduct])
 
   useEffect(() => {
     void loadReviews()
@@ -230,7 +238,7 @@ export default function ProductDetailPage() {
   const handleAddEditMedia = () => {
     const valid = getValidImageUrl(editMediaUrl)
     if (!valid) {
-      toast.warning('Vui lòng nhập URL hợp lệ (bắt đầu bằng http:// hoặc https://).')
+      toast.warning(t('product.invalidUrlWarn'))
       return
     }
     if (editMedias.some((m) => m.url === valid)) return
@@ -243,7 +251,7 @@ export default function ProductDetailPage() {
     if (!editingReview) return
     const content = editContent.trim()
     if (!content) {
-      toast.warning('Vui lòng nhập nội dung đánh giá.')
+      toast.warning(t('product.reviewContentRequired'))
       return
     }
     setSavingReview(true)
@@ -255,11 +263,11 @@ export default function ProductDetailPage() {
         content,
         medias: editMedias
       })
-      toast.success('Đã cập nhật đánh giá!')
+      toast.success(t('product.reviewUpdated'))
       setEditingReview(null)
       await loadReviews()
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể cập nhật đánh giá.'))
+      toast.error(getApiErrorMessage(err, t('product.reviewUpdateFailed'), lang))
     } finally {
       setSavingReview(false)
     }
@@ -276,27 +284,27 @@ export default function ProductDetailPage() {
   const handleCartAction = async (goToCart: boolean) => {
     if (!product) return
     if (!isAuthenticated) {
-      toast.info('Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.')
+      toast.info(t('product.loginToCart'))
       navigate(`/login?redirect=${encodeURIComponent(`/products/${product.id}`)}`)
       return
     }
     if (!selectedSku) {
-      toast.warning('Vui lòng chọn đầy đủ phân loại sản phẩm.')
+      toast.warning(t('product.selectFullVariant'))
       return
     }
     if (selectedSku.stock <= 0) {
-      toast.error('Phiên bản này hiện đã hết hàng.')
+      toast.error(t('product.variantOutOfStock'))
       return
     }
     setIsAdding(true)
     try {
       await addToCart(selectedSku.id, quantity)
-      toast.success(`Đã thêm ${quantity} × ${selectedSku.value} vào giỏ hàng.`)
+      toast.success(t('product.addedToCart', { qty: quantity, sku: selectedSku.value }))
       if (goToCart) {
         navigate('/cart')
       }
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể thêm vào giỏ hàng.'))
+      toast.error(getApiErrorMessage(err, t('product.addToCartFailed'), lang))
     } finally {
       setIsAdding(false)
     }
@@ -322,13 +330,13 @@ export default function ProductDetailPage() {
   if (error || !product) {
     return (
       <div className="flex flex-col items-center justify-center gap-4 rounded-3xl border border-stone-200 bg-white px-6 py-16 text-center">
-        <p className="text-base font-semibold text-red-700">{error ?? 'Không tìm thấy sản phẩm.'}</p>
+        <p className="text-base font-semibold text-red-700">{error ?? t('product.notFound')}</p>
         <Link
           to="/"
           className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-700"
         >
           <ArrowLeft className="h-4 w-4" />
-          Quay về trang chủ
+          {t('common.backHome')}
         </Link>
       </div>
     )
@@ -348,7 +356,7 @@ export default function ProductDetailPage() {
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-stone-500">
         <Link to="/" className="transition hover:text-orange-600">
-          Trang chủ
+          {t('nav.home')}
         </Link>
         {firstCategory && (
           <>
@@ -378,7 +386,7 @@ export default function ProductDetailPage() {
             />
             {discount !== null && (
               <span className="absolute left-3.5 top-3.5 rounded-xl bg-orange-600 px-2.5 py-1 text-xs font-bold text-white shadow-sm">
-                Giảm {discount}%
+                {t('product.discountBadge', { pct: discount })}
               </span>
             )}
           </div>
@@ -437,12 +445,12 @@ export default function ProductDetailPage() {
                 <span className="font-semibold text-stone-800">
                   {reviewTotal > 0 ? averageRating.toFixed(1) : '0.0'}
                 </span>
-                <span>({reviewTotal} đánh giá)</span>
+                <span>{t('product.reviewsCount', { count: reviewTotal })}</span>
               </div>
               <span className="text-stone-300">|</span>
-              <span>Mã sản phẩm: #{product.id}</span>
+              <span>{t('product.codeLabel', { id: product.id })}</span>
               <span className="text-stone-300">|</span>
-              <span>Tổng kho: {totalStock}</span>
+              <span>{t('product.totalStockLabel', { stock: totalStock })}</span>
             </div>
           </div>
 
@@ -452,35 +460,35 @@ export default function ProductDetailPage() {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-baseline gap-3">
                   <span className="text-3xl font-extrabold tracking-tight text-orange-600">
-                    {formatCurrency(selectedSku.price)}
+                    {formatCurrency(selectedSku.price, lang)}
                   </span>
                   {selectedSku.price === 0 && product.basePrice > 0 && (
                     <span className="text-sm font-semibold text-stone-600">
-                      Giá niêm yết: {formatCurrency(product.basePrice)}
+                      {t('product.listedPrice', { price: formatCurrency(product.basePrice, lang) })}
                     </span>
                   )}
                   {selectedSku.price > 0 && product.virtualPrice > selectedSku.price && (
                     <span className="text-sm text-stone-400 line-through">
-                      {formatCurrency(product.virtualPrice)}
+                      {formatCurrency(product.virtualPrice, lang)}
                     </span>
                   )}
                 </div>
                 {selectedSku.price === 0 && (
                   <p className="flex items-center gap-1.5 text-xs text-amber-800/90">
                     <Info className="h-3.5 w-3.5 shrink-0" />
-                    Giá SKU mẫu trong database là 0 ₫ (đơn hàng tính theo giá SKU thực tế từ backend).
+                    {t('product.zeroSkuNotice')}
                   </p>
                 )}
               </div>
             ) : (
               <div className="flex flex-wrap items-baseline gap-3">
                 <span className="text-3xl font-extrabold tracking-tight text-orange-600">
-                  {formatCurrency(product.basePrice)}
+                  {formatCurrency(product.basePrice, lang)}
                 </span>
                 {discount !== null && (
                   <>
                     <span className="text-sm text-stone-400 line-through">
-                      {formatCurrency(product.virtualPrice)}
+                      {formatCurrency(product.virtualPrice, lang)}
                     </span>
                     <span className="rounded-md bg-orange-600 px-2 py-0.5 text-xs font-bold text-white">
                       -{discount}%
@@ -498,7 +506,7 @@ export default function ProductDetailPage() {
                 <div key={variant.value}>
                   <div className="mb-2 flex items-center justify-between text-xs">
                     <span className="font-bold uppercase tracking-wider text-stone-500">
-                      {variant.value}
+                      {translateVariantAxis(variant.value, lang)}
                     </span>
                     {selectedOptions[vIdx] && (
                       <span className="font-semibold text-stone-800">{selectedOptions[vIdx]}</span>
@@ -534,13 +542,13 @@ export default function ProductDetailPage() {
 
           {/* Selected SKU summary & Quantity */}
           <div className="flex flex-wrap items-center gap-4 border-t border-stone-100 pt-4">
-            <span className="text-sm font-semibold text-stone-700">Số lượng</span>
+            <span className="text-sm font-semibold text-stone-700">{t('product.quantity')}</span>
             <div className="inline-flex items-center overflow-hidden rounded-xl border border-stone-200 bg-white">
               <button
                 type="button"
                 disabled={quantity <= 1}
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                aria-label="Giảm số lượng"
+                aria-label={t('product.decreaseQty')}
                 className="flex h-10 w-10 items-center justify-center text-stone-600 transition hover:bg-stone-100 disabled:opacity-40"
               >
                 <Minus className="h-4 w-4" />
@@ -564,7 +572,7 @@ export default function ProductDetailPage() {
                 onClick={() =>
                   setQuantity((q) => (selectedSku ? Math.min(selectedSku.stock, q + 1) : q + 1))
                 }
-                aria-label="Tăng số lượng"
+                aria-label={t('product.increaseQty')}
                 className="flex h-10 w-10 items-center justify-center text-stone-600 transition hover:bg-stone-100 disabled:opacity-40"
               >
                 <Plus className="h-4 w-4" />
@@ -578,11 +586,11 @@ export default function ProductDetailPage() {
                 }`}
               >
                 {selectedSku.stock > 0
-                  ? `Còn ${selectedSku.stock} sản phẩm (${selectedSku.value})`
-                  : `Hết hàng (${selectedSku.value})`}
+                  ? t('product.inStock', { stock: selectedSku.stock, sku: selectedSku.value })
+                  : t('product.outOfStock', { sku: selectedSku.value })}
               </span>
             ) : (
-              <span className="text-sm text-stone-400">Chọn phân loại để xem tồn kho</span>
+              <span className="text-sm text-stone-400">{t('product.selectVariantPrompt')}</span>
             )}
           </div>
 
@@ -599,7 +607,7 @@ export default function ProductDetailPage() {
               ) : (
                 <ShoppingCart className="h-4.5 w-4.5" />
               )}
-              Thêm vào giỏ hàng
+              {t('product.addToCart')}
             </button>
             <button
               type="button"
@@ -608,7 +616,7 @@ export default function ProductDetailPage() {
               className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 text-sm font-bold text-white shadow-md shadow-orange-600/20 transition hover:bg-orange-700 disabled:opacity-50"
             >
               <Zap className="h-4.5 w-4.5" />
-              Mua ngay
+              {t('product.buyNow')}
             </button>
           </div>
         </div>
@@ -618,15 +626,15 @@ export default function ProductDetailPage() {
       <section className="rounded-3xl border border-stone-200/80 bg-white p-6 sm:p-8">
         <h2 className="mb-4 flex items-center gap-2 text-lg font-bold text-stone-900">
           <Package className="h-5 w-5 text-orange-600" />
-          Thông tin sản phẩm
+          {t('product.infoTitle')}
         </h2>
         <dl className="grid grid-cols-1 gap-3 rounded-2xl bg-stone-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <dt className="text-xs font-medium text-stone-400">Thương hiệu</dt>
+            <dt className="text-xs font-medium text-stone-400">{t('product.brandLabel')}</dt>
             <dd className="mt-0.5 font-semibold text-stone-900">{brandName ?? '—'}</dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-stone-400">Danh mục</dt>
+            <dt className="text-xs font-medium text-stone-400">{t('product.categoryLabel')}</dt>
             <dd className="mt-0.5 font-semibold text-stone-900">
               {product.categories
                 .map((c) => getLocalizedName(c.name, c.categoryTranslations, lang))
@@ -634,13 +642,15 @@ export default function ProductDetailPage() {
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-stone-400">Số phiên bản SKU</dt>
-            <dd className="mt-0.5 font-semibold text-stone-900">{product.skus.length} SKU</dd>
+            <dt className="text-xs font-medium text-stone-400">{t('product.skuCountLabel')}</dt>
+            <dd className="mt-0.5 font-semibold text-stone-900">
+              {t('product.skuUnit', { count: product.skus.length })}
+            </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-stone-400">Ngày đăng bán</dt>
+            <dt className="text-xs font-medium text-stone-400">{t('product.publishedAtLabel')}</dt>
             <dd className="mt-0.5 font-semibold text-stone-900">
-              {product.publishedAt ? formatDate(product.publishedAt, false) : '—'}
+              {product.publishedAt ? formatDate(product.publishedAt, false, lang) : '—'}
             </dd>
           </div>
         </dl>
@@ -650,8 +660,7 @@ export default function ProductDetailPage() {
           </p>
         ) : (
           <p className="mt-4 text-sm text-stone-500">
-            Sản phẩm <strong className="text-stone-700">{displayName}</strong> chưa có bản mô tả chi
-            tiết cho ngôn ngữ <span className="uppercase">{lang}</span>.
+            {t('product.noDescription', { name: displayName, lang: lang.toUpperCase() })}
           </p>
         )}
       </section>
@@ -661,13 +670,13 @@ export default function ProductDetailPage() {
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <h2 className="flex items-center gap-2 text-lg font-bold text-stone-900">
             <MessageSquare className="h-5 w-5 text-orange-600" />
-            Đánh giá sản phẩm ({reviewTotal})
+            {t('product.reviewsTitle', { count: reviewTotal })}
           </h2>
           <Link
             to="/orders?status=DELIVERED"
             className="text-xs font-semibold text-orange-600 hover:underline"
           >
-            Viết đánh giá từ đơn đã giao →
+            {t('product.writeFromDelivered')}
           </Link>
         </div>
 
@@ -682,7 +691,9 @@ export default function ProductDetailPage() {
               <div className="mt-1.5">
                 <StarRating value={averageRating} size="md" />
               </div>
-              <p className="mt-1 text-xs text-stone-500">{reviewTotal} lượt đánh giá</p>
+              <p className="mt-1 text-xs text-stone-500">
+                {t('product.reviewTurns', { count: reviewTotal })}
+              </p>
             </div>
             <div className="space-y-1.5 md:col-span-8">
               {[5, 4, 3, 2, 1].map((star) => {
@@ -690,7 +701,9 @@ export default function ProductDetailPage() {
                 const pct = reviews.length > 0 ? Math.round((count / reviews.length) * 100) : 0
                 return (
                   <div key={star} className="flex items-center gap-3 text-xs">
-                    <span className="w-10 font-semibold text-stone-600">{star} sao</span>
+                    <span className="w-12 font-semibold text-stone-600">
+                      {t('product.starLabel', { star })}
+                    </span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-amber-100">
                       <div
                         className="h-full rounded-full bg-amber-400 transition-all"
@@ -711,10 +724,8 @@ export default function ProductDetailPage() {
           </div>
         ) : reviews.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50/60 px-6 py-10 text-center">
-            <p className="text-sm font-medium text-stone-600">Chưa có đánh giá nào cho sản phẩm này.</p>
-            <p className="mt-1 text-xs text-stone-400">
-              Bạn có thể đánh giá sau khi đơn hàng chuyển sang trạng thái Đã giao.
-            </p>
+            <p className="text-sm font-medium text-stone-600">{t('product.noReviews')}</p>
+            <p className="mt-1 text-xs text-stone-400">{t('product.noReviewsHint')}</p>
           </div>
         ) : (
           <>
@@ -746,8 +757,8 @@ export default function ProductDetailPage() {
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs text-stone-400">
-                            {formatDate(review.createdAt)}
-                            {review.updateCount > 0 && ' · Đã chỉnh sửa'}
+                            {formatDate(review.createdAt, true, lang)}
+                            {review.updateCount > 0 && t('product.editedTag')}
                           </span>
                           {canEdit && (
                             <button
@@ -756,7 +767,7 @@ export default function ProductDetailPage() {
                               className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-600 transition hover:border-orange-300 hover:text-orange-600"
                             >
                               <Pencil className="h-3 w-3" />
-                              Sửa
+                              {t('common.edit')}
                             </button>
                           )}
                         </div>
@@ -776,7 +787,7 @@ export default function ProductDetailPage() {
                                   rel="noreferrer"
                                   className="rounded-lg bg-stone-100 px-3 py-1.5 text-xs font-medium text-orange-600 hover:underline"
                                 >
-                                  Xem video đính kèm
+                                  {t('product.viewVideo')}
                                 </a>
                               )
                             }
@@ -784,7 +795,7 @@ export default function ProductDetailPage() {
                               <a key={media.id} href={valid} target="_blank" rel="noreferrer">
                                 <ProductImage
                                   src={valid}
-                                  alt="Ảnh đánh giá"
+                                  alt={t('product.reviewImageAlt')}
                                   seed={media.id}
                                   compact
                                   className="h-18 w-18 ring-1 ring-stone-200"
@@ -816,21 +827,19 @@ export default function ProductDetailPage() {
             <button
               type="button"
               onClick={() => setEditingReview(null)}
-              aria-label="Đóng"
+              aria-label={t('common.close')}
               className="absolute right-4 top-4 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
             >
               <X className="h-4 w-4" />
             </button>
 
-            <h2 className="text-lg font-extrabold text-stone-900">Chỉnh sửa đánh giá</h2>
-            <p className="mt-0.5 text-xs text-stone-500">
-              Lưu ý: Mỗi đánh giá chỉ được phép chỉnh sửa tối đa 1 lần.
-            </p>
+            <h2 className="text-lg font-extrabold text-stone-900">{t('product.editReviewTitle')}</h2>
+            <p className="mt-0.5 text-xs text-stone-500">{t('product.editReviewOnceHint')}</p>
 
             <form onSubmit={(e) => void handleSaveEditReview(e)} className="mt-5 space-y-4">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  Mức độ hài lòng
+                  {t('product.ratingScoreLabel')}
                 </label>
                 <StarRating
                   value={editRating}
@@ -842,7 +851,7 @@ export default function ProductDetailPage() {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  Nhận xét của bạn
+                  {t('product.contentLabel')}
                 </label>
                 <textarea
                   required
@@ -855,7 +864,7 @@ export default function ProductDetailPage() {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  Media đính kèm (tùy chọn)
+                  {t('product.mediaLinksLabel')}
                 </label>
                 <div className="flex gap-2">
                   <select
@@ -863,8 +872,8 @@ export default function ProductDetailPage() {
                     onChange={(e) => setEditMediaType(e.target.value as MediaType)}
                     className="h-9 rounded-xl border border-stone-200 bg-stone-50 px-2 text-xs font-semibold text-stone-700"
                   >
-                    <option value="IMAGE">Ảnh</option>
-                    <option value="VIDEO">Video</option>
+                    <option value="IMAGE">{t('product.mediaTypeImage')}</option>
+                    <option value="VIDEO">{t('product.mediaTypeVideo')}</option>
                   </select>
                   <div className="relative flex-1">
                     <ImagePlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -882,7 +891,7 @@ export default function ProductDetailPage() {
                     className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Thêm
+                    {t('common.add')}
                   </button>
                 </div>
                 {editMedias.length > 0 && (
@@ -917,7 +926,7 @@ export default function ProductDetailPage() {
                   onClick={() => setEditingReview(null)}
                   className="flex-1 rounded-xl border border-stone-200 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
                 >
-                  Hủy
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -925,7 +934,7 @@ export default function ProductDetailPage() {
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-600 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
                 >
                   {savingReview && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Lưu đánh giá
+                  {t('product.saveChanges')}
                 </button>
               </div>
             </form>

@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { getApiErrorMessage } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
 import type { DirectUploadRes, PresignedUploadRes } from '../types/api'
 
@@ -40,6 +41,7 @@ function formatSize(bytes: number): string {
 
 export default function UploadPage() {
   const { isAuthenticated } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -66,11 +68,11 @@ export default function UploadPage() {
     setError(null)
     if (!candidate) return
     if (!ACCEPTED_TYPES.includes(candidate.type)) {
-      setError('Chỉ hỗ trợ định dạng ảnh JPG, PNG hoặc WebP.')
+      setError(t('upload.invalidType'))
       return
     }
     if (candidate.size > MAX_BYTES) {
-      setError(`Kích thước file (${formatSize(candidate.size)}) vượt quá giới hạn 1 MB của server.`)
+      setError(t('upload.fileTooLarge', { size: formatSize(candidate.size) }))
       return
     }
     setFile(candidate)
@@ -84,11 +86,11 @@ export default function UploadPage() {
 
   const handleUpload = async () => {
     if (!file) {
-      toast.warning('Vui lòng chọn một file ảnh trước.')
+      toast.warning(t('upload.pickFileFirst'))
       return
     }
     if (!isAuthenticated) {
-      toast.info('Vui lòng đăng nhập để tải ảnh lên.')
+      toast.info(t('upload.loginRequiredToast'))
       return
     }
 
@@ -96,6 +98,7 @@ export default function UploadPage() {
     setError(null)
     try {
       let record: UploadedRecord
+      const locale = lang === 'en' ? 'en-US' : 'vi-VN'
       if (mode === 'presigned') {
         const res = await http.post<PresignedUploadRes>('/media/images/upload/presigned-url', {
           filename: file.name,
@@ -110,7 +113,7 @@ export default function UploadPage() {
           mode: 'presigned',
           url: res.data.url,
           presignedUrl: res.data.presignedUrl,
-          uploadedAt: new Date().toLocaleTimeString('vi-VN')
+          uploadedAt: new Date().toLocaleTimeString(locale)
         }
       } else {
         const formData = new FormData()
@@ -124,15 +127,15 @@ export default function UploadPage() {
           filename: file.name,
           mode: 'direct',
           url: uploadedUrl,
-          uploadedAt: new Date().toLocaleTimeString('vi-VN')
+          uploadedAt: new Date().toLocaleTimeString(locale)
         }
       }
 
       setLatest(record)
       setHistory((prev) => [record, ...prev])
-      toast.success('Upload ảnh thành công!')
+      toast.success(t('upload.success'))
     } catch (err) {
-      const msg = getApiErrorMessage(err, 'Tải ảnh lên thất bại. Vui lòng thử lại sau.')
+      const msg = getApiErrorMessage(err, t('upload.failed'), lang)
       setError(msg)
       toast.error(msg)
     } finally {
@@ -143,9 +146,9 @@ export default function UploadPage() {
   const copyText = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value)
-      toast.success(`Đã sao chép ${label}.`)
+      toast.success(t('common.copiedLabel', { label }))
     } catch {
-      toast.error('Không thể sao chép tự động.')
+      toast.error(t('common.copyFailed'))
     }
   }
 
@@ -154,11 +157,9 @@ export default function UploadPage() {
       <div>
         <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-stone-900">
           <CloudUpload className="h-6 w-6 text-orange-600" />
-          Upload hình ảnh
+          {t('upload.title')}
         </h1>
-        <p className="mt-1 text-sm text-stone-500">
-          Hỗ trợ JPG, PNG, WebP (tối đa 1 MB) qua Presigned URL hoặc Multipart trực tiếp tới backend.
-        </p>
+        <p className="mt-1 text-sm text-stone-500">{t('upload.subtitle')}</p>
       </div>
 
       {/* Mode toggle */}
@@ -173,11 +174,11 @@ export default function UploadPage() {
           }`}
         >
           <span className="flex items-center gap-1.5 text-sm font-bold">
-            Presigned URL (Trực tiếp lên S3)
+            {t('upload.presignedTitle')}
             {!isAuthenticated && <Lock className="h-3.5 w-3.5 opacity-80" />}
           </span>
           <span className={`text-xs ${mode === 'presigned' ? 'text-orange-100' : 'text-stone-500'}`}>
-            Tải trực tiếp lên lưu trữ đám mây (nhanh, yêu cầu đăng nhập)
+            {t('upload.presignedDesc')}
           </span>
         </button>
 
@@ -191,11 +192,11 @@ export default function UploadPage() {
           }`}
         >
           <span className="flex items-center gap-1.5 text-sm font-bold">
-            Qua máy chủ (Multipart)
+            {t('upload.directTitle')}
             {!isAuthenticated && <Lock className="h-3.5 w-3.5 opacity-80" />}
           </span>
           <span className={`text-xs ${mode === 'direct' ? 'text-orange-100' : 'text-stone-500'}`}>
-            Tải lên qua máy chủ hệ thống (yêu cầu đăng nhập)
+            {t('upload.directDesc')}
           </span>
         </button>
       </div>
@@ -206,13 +207,13 @@ export default function UploadPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-stone-50 p-4 text-sm text-stone-700 ring-1 ring-stone-200">
             <span className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-orange-600" />
-              Bạn cần đăng nhập để sử dụng tính năng tải ảnh lên.
+              {t('upload.loginPrompt')}
             </span>
             <Link
               to="/login?redirect=%2Fupload"
               className="rounded-xl bg-orange-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-orange-700"
             >
-              Đăng nhập
+              {t('nav.login')}
             </Link>
           </div>
         )}
@@ -252,7 +253,7 @@ export default function UploadPage() {
                 {formatSize(file.size)}
               </div>
               <span className="text-[11px] font-medium text-orange-600">
-                Nhấn hoặc kéo file khác vào đây để thay đổi
+                {t('upload.dropChange')}
               </span>
             </div>
           ) : (
@@ -261,9 +262,10 @@ export default function UploadPage() {
                 <ImageIcon className="h-7 w-7" />
               </div>
               <p className="mt-4 text-sm font-semibold text-stone-800">
-                Kéo thả ảnh vào đây hoặc <span className="text-orange-600">chọn từ máy tính</span>
+                {t('upload.dropTitle')}{' '}
+                <span className="text-orange-600">{t('upload.dropPick')}</span>
               </p>
-              <p className="mt-1 text-xs text-stone-400">JPG, PNG, WebP · Tối đa 1 MB</p>
+              <p className="mt-1 text-xs text-stone-400">{t('upload.dropHint')}</p>
             </>
           )}
         </div>
@@ -284,12 +286,12 @@ export default function UploadPage() {
             {isUploading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Đang tải lên…
+                {t('upload.uploading')}
               </>
             ) : (
               <>
                 <Upload className="h-4 w-4" />
-                Tải ảnh lên
+                {t('upload.uploadBtn')}
               </>
             )}
           </button>
@@ -306,7 +308,7 @@ export default function UploadPage() {
               className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-4 text-sm font-semibold text-stone-600 hover:bg-stone-50"
             >
               <Trash2 className="h-4 w-4" />
-              Bỏ chọn
+              {t('upload.clearFile')}
             </button>
           )}
         </div>
@@ -316,7 +318,7 @@ export default function UploadPage() {
           <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
             <div className="flex items-center gap-2 text-sm font-bold text-emerald-800">
               <CheckCircle2 className="h-4.5 w-4.5" />
-              Kết quả tải lên gần nhất ({latest.filename})
+              {t('upload.latestResult', { filename: latest.filename })}
             </div>
             <div>
               <span className="text-xs font-medium text-stone-600">Public URL:</span>
@@ -348,7 +350,9 @@ export default function UploadPage() {
 
             {latest.presignedUrl && (
               <div>
-                <span className="text-xs font-medium text-stone-600">Presigned URL (tạm thời):</span>
+                <span className="text-xs font-medium text-stone-600">
+                  {t('upload.tempPresigned')}
+                </span>
                 <div className="mt-1 flex items-center gap-2">
                   <input
                     type="text"
@@ -376,14 +380,14 @@ export default function UploadPage() {
         <section className="rounded-3xl border border-stone-200/80 bg-white p-6">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold text-stone-900">
-              Lịch sử phiên làm việc ({history.length})
+              {t('upload.historyTitle', { count: history.length })}
             </h2>
             <button
               type="button"
               onClick={() => setHistory([])}
               className="text-xs font-medium text-stone-400 hover:text-red-600"
             >
-              Xóa danh sách
+              {t('upload.clearHistory')}
             </button>
           </div>
           <div className="divide-y divide-stone-100">

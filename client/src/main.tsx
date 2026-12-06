@@ -7,6 +7,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './contexts/AuthContext'
 import { CartProvider } from './contexts/CartContext'
 import { ToastProvider } from './contexts/ToastContext'
+import { useI18n } from './lib/i18n'
 import AdminPage from './pages/AdminPage'
 import CartPage from './pages/CartPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
@@ -20,18 +21,17 @@ import RegisterPage from './pages/RegisterPage'
 import UploadPage from './pages/UploadPage'
 
 function NotFoundPage() {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-[55vh] flex-col items-center justify-center rounded-3xl border border-stone-200 bg-white px-6 py-16 text-center">
       <p className="text-5xl font-extrabold text-orange-600">404</p>
-      <h1 className="mt-2 text-xl font-bold text-stone-900">Không tìm thấy trang</h1>
-      <p className="mt-1 text-sm text-stone-500">
-        Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển.
-      </p>
+      <h1 className="mt-2 text-xl font-bold text-stone-900">{t('notFound.title')}</h1>
+      <p className="mt-1 text-sm text-stone-500">{t('notFound.desc')}</p>
       <Link
         to="/"
         className="mt-6 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-orange-700"
       >
-        Quay về trang chủ
+        {t('common.backHome')}
       </Link>
     </div>
   )

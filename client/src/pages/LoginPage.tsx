@@ -14,6 +14,7 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { getApiErrorMessage, getSafeRedirectPath, parseApiError } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
 import type { AuthTokensRes } from '../types/api'
 
@@ -21,6 +22,7 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { setTokens, isAuthenticated } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
 
   const redirectTo = getSafeRedirectPath(searchParams.get('redirect'))
@@ -57,7 +59,7 @@ export default function LoginPage() {
   const handleSendLoginOtp = async () => {
     const cleanEmail = email.trim()
     if (!cleanEmail) {
-      toast.warning('Vui lòng nhập email trước khi gửi mã OTP.')
+      toast.warning(t('auth.enterEmailFirst'))
       return
     }
     setSendingOtp(true)
@@ -67,9 +69,9 @@ export default function LoginPage() {
         type: 'LOGIN'
       })
       setOtpCooldown(60)
-      toast.success('Đã gửi mã OTP đăng nhập về email.')
+      toast.success(t('auth.loginOtpSent'))
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể gửi mã OTP.'))
+      toast.error(getApiErrorMessage(err, t('profile.otpSendFailed'), lang))
     } finally {
       setSendingOtp(false)
     }
@@ -87,7 +89,7 @@ export default function LoginPage() {
     const clean2fa = twoFactorCode.trim()
     if (show2fa && clean2fa) {
       if (clean2fa.length !== 6) {
-        setError('Mã xác thực phải gồm đúng 6 ký tự.')
+        setError(t('auth.code6Chars'))
         return
       }
       if (twoFactorType === 'totp') payload.totpCode = clean2fa
@@ -98,10 +100,10 @@ export default function LoginPage() {
     try {
       const res = await http.post<AuthTokensRes>('/auth/login', payload)
       await setTokens(res.data.accessToken, res.data.refreshToken)
-      toast.success('Đăng nhập thành công!')
+      toast.success(t('auth.loginSuccess'))
       navigate(redirectTo, { replace: true })
     } catch (err) {
-      const parsed = parseApiError(err, 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.')
+      const parsed = parseApiError(err, t('auth.loginFailed'), lang)
       setError(parsed.message)
       if (
         parsed.rawCodes.some(
@@ -122,7 +124,7 @@ export default function LoginPage() {
       const res = await http.get<{ url: string }>('/auth/google-link')
       window.location.href = res.data.url
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể khởi tạo đăng nhập Google.'))
+      setError(getApiErrorMessage(err, t('auth.googleInitFailed'), lang))
       setGoogleLoading(false)
     }
   }
@@ -134,9 +136,11 @@ export default function LoginPage() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white shadow-md shadow-orange-600/25">
             <ShoppingBag className="h-6 w-6" />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">Đăng nhập</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">
+            {t('auth.loginTitle')}
+          </h1>
           <p className="mt-1 text-sm text-stone-500">
-            Chào mừng bạn quay trở lại <strong className="text-stone-700">Duoc Ecom</strong>
+            {t('auth.welcomeBack')} <strong className="text-stone-700">Duoc Ecom</strong>
           </p>
         </div>
 
@@ -165,12 +169,14 @@ export default function LoginPage() {
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-semibold text-stone-600">Mật khẩu</label>
+              <label className="text-xs font-semibold text-stone-600">
+                {t('auth.passwordLabel')}
+              </label>
               <Link
                 to="/forgot-password"
                 className="text-xs font-semibold text-orange-600 hover:underline"
               >
-                Quên mật khẩu?
+                {t('auth.forgotPassword')}
               </Link>
             </div>
             <div className="relative">
@@ -188,7 +194,7 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 hover:text-stone-700"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -205,7 +211,7 @@ export default function LoginPage() {
             >
               <span className="flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-orange-600" />
-                Tài khoản có bật 2FA?
+                {t('auth.has2faPrompt')}
               </span>
               {show2fa ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </button>
@@ -225,7 +231,7 @@ export default function LoginPage() {
                         : 'bg-white text-stone-600 ring-1 ring-stone-200'
                     }`}
                   >
-                    Mã TOTP (App)
+                    {t('auth.totpApp')}
                   </button>
                   <button
                     type="button"
@@ -239,7 +245,7 @@ export default function LoginPage() {
                         : 'bg-white text-stone-600 ring-1 ring-stone-200'
                     }`}
                   >
-                    Mã OTP Email
+                    {t('auth.otpEmail')}
                   </button>
                 </div>
 
@@ -250,7 +256,7 @@ export default function LoginPage() {
                     maxLength={6}
                     value={twoFactorCode}
                     onChange={(e) => setTwoFactorCode(e.target.value.replace(/\s/g, ''))}
-                    placeholder="Nhập 6 số"
+                    placeholder={t('auth.enter6Digits')}
                     className="h-9 flex-1 rounded-lg border border-stone-200 bg-white px-3 font-mono text-sm tracking-widest focus:border-orange-500 focus:outline-none"
                   />
                   {twoFactorType === 'otp' && (
@@ -261,7 +267,7 @@ export default function LoginPage() {
                       className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-50"
                     >
                       {sendingOtp && <Loader2 className="h-3 w-3 animate-spin" />}
-                      {otpCooldown > 0 ? `${otpCooldown}s` : 'Gửi OTP'}
+                      {otpCooldown > 0 ? `${otpCooldown}s` : t('auth.sendOtpShort')}
                     </button>
                   )}
                 </div>
@@ -275,13 +281,13 @@ export default function LoginPage() {
             className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 text-sm font-bold text-white shadow-md shadow-orange-600/20 transition hover:bg-orange-700 disabled:opacity-50"
           >
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Đăng nhập
+            {t('auth.loginTitle')}
           </button>
         </form>
 
         <div className="my-5 flex items-center gap-3 text-xs text-stone-400">
           <div className="h-px flex-1 bg-stone-200" />
-          <span>hoặc</span>
+          <span>{t('common.or')}</span>
           <div className="h-px flex-1 bg-stone-200" />
         </div>
 
@@ -313,13 +319,13 @@ export default function LoginPage() {
               />
             </svg>
           )}
-          Đăng nhập với Google
+          {t('auth.loginWithGoogle')}
         </button>
 
         <p className="mt-6 text-center text-sm text-stone-500">
-          Chưa có tài khoản?{' '}
+          {t('auth.noAccount')}{' '}
           <Link to="/register" className="font-bold text-orange-600 hover:underline">
-            Đăng ký ngay
+            {t('auth.registerNow')}
           </Link>
         </p>
       </div>

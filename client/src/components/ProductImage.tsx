@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Footprints, Package, Shirt, ShoppingBag, Smartphone } from 'lucide-react'
 import { getValidImageUrl } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 
 interface ProductImageProps {
   src?: string | null
@@ -43,6 +44,7 @@ export default function ProductImage({
   iconClassName,
   roundedClass = ''
 }: ProductImageProps) {
+  const { t } = useI18n()
   const validUrl = getValidImageUrl(src)
   const [failed, setFailed] = useState(false)
 
@@ -83,7 +85,7 @@ export default function ProductImage({
       </div>
 
       {!isCompact && (
-        <span className="mt-2.5 text-[11px] font-medium text-stone-400">Chưa có hình ảnh</span>
+        <span className="mt-2.5 text-[11px] font-medium text-stone-400">{t('image.empty')}</span>
       )}
     </div>
   )

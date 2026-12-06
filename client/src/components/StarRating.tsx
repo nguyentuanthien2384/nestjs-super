@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Star } from 'lucide-react'
+import { useI18n } from '../lib/i18n'
 
 interface StarRatingProps {
   value: number
@@ -15,8 +16,6 @@ const SIZE_MAP = {
   lg: 'h-6 w-6'
 }
 
-const LABELS = ['', 'Tệ', 'Không hài lòng', 'Bình thường', 'Hài lòng', 'Tuyệt vời']
-
 export default function StarRating({
   value,
   onChange,
@@ -24,9 +23,11 @@ export default function StarRating({
   showLabel = false,
   showValue = false
 }: StarRatingProps) {
+  const { t } = useI18n()
   const [hovered, setHovered] = useState<number | null>(null)
   const active = hovered ?? value
   const iconClass = SIZE_MAP[size]
+  const labelKeyMap = ['rating.1', 'rating.2', 'rating.3', 'rating.4', 'rating.5'] as const
 
   return (
     <div className="inline-flex items-center gap-1">
@@ -40,7 +41,7 @@ export default function StarRating({
                 type="button"
                 onClick={() => onChange(star)}
                 onMouseEnter={() => setHovered(star)}
-                aria-label={`${star} sao`}
+                aria-label={t('rating.starAria', { star })}
                 className="rounded p-0.5 transition hover:scale-110 focus:outline-none"
               >
                 <Star
@@ -63,7 +64,9 @@ export default function StarRating({
         <span className="ml-1 text-xs font-bold text-stone-800">{active.toFixed(1)}</span>
       )}
       {showLabel && active >= 1 && active <= 5 && (
-        <span className="ml-1.5 text-xs font-medium text-amber-700">{LABELS[Math.round(active)]}</span>
+        <span className="ml-1.5 text-xs font-medium text-amber-700">
+          {t(labelKeyMap[Math.round(active) - 1])}
+        </span>
       )}
     </div>
   )

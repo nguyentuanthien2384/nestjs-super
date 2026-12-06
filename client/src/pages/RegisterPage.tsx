@@ -4,11 +4,13 @@ import { Eye, EyeOff, KeyRound, Loader2, Lock, Mail, Phone, User, UserPlus } fro
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { getApiErrorMessage } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
 
 export default function RegisterPage() {
   const navigate = useNavigate()
   const { isAuthenticated } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export default function RegisterPage() {
   const handleSendOtp = async () => {
     const cleanEmail = email.trim()
     if (!cleanEmail) {
-      toast.warning('Vui lòng nhập email trước.')
+      toast.warning(t('auth.enterEmailFirstShort'))
       return
     }
     setSendingOtp(true)
@@ -52,9 +54,9 @@ export default function RegisterPage() {
         type: 'REGISTER'
       })
       setOtpCooldown(60)
-      toast.success('Đã gửi mã OTP 6 số tới email của bạn.')
+      toast.success(t('auth.registerOtpSent'))
     } catch (err) {
-      const msg = getApiErrorMessage(err, 'Không thể gửi mã OTP.')
+      const msg = getApiErrorMessage(err, t('profile.otpSendFailed'), lang)
       setError(msg)
       toast.error(msg)
     } finally {
@@ -67,19 +69,19 @@ export default function RegisterPage() {
     setError(null)
 
     if (code.trim().length !== 6) {
-      setError('Mã OTP phải gồm đúng 6 ký tự.')
+      setError(t('auth.otp6Invalid'))
       return
     }
     if (phoneNumber.trim().length < 9 || phoneNumber.trim().length > 15) {
-      setError('Số điện thoại phải từ 9 đến 15 ký tự.')
+      setError(t('profile.phoneInvalid'))
       return
     }
     if (password.length < 6) {
-      setError('Mật khẩu phải có ít nhất 6 ký tự.')
+      setError(t('profile.passwordMin'))
       return
     }
     if (password !== confirmPassword) {
-      setError('Mật khẩu xác nhận không khớp.')
+      setError(t('profile.passwordMismatch'))
       return
     }
 
@@ -93,10 +95,10 @@ export default function RegisterPage() {
         confirmPassword,
         code: code.trim()
       })
-      toast.success('Đăng ký tài khoản thành công! Vui lòng đăng nhập.')
+      toast.success(t('auth.registerSuccess'))
       navigate('/login')
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Đăng ký thất bại.'))
+      setError(getApiErrorMessage(err, t('auth.registerFailed'), lang))
     } finally {
       setIsSubmitting(false)
     }
@@ -109,8 +111,10 @@ export default function RegisterPage() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white shadow-md shadow-orange-600/25">
             <UserPlus className="h-6 w-6" />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">Tạo tài khoản</h1>
-          <p className="mt-1 text-sm text-stone-500">Xác thực email bằng mã OTP 6 số</p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">
+            {t('auth.registerTitle')}
+          </h1>
+          <p className="mt-1 text-sm text-stone-500">{t('auth.registerSubtitle')}</p>
         </div>
 
         {error && (
@@ -121,7 +125,9 @@ export default function RegisterPage() {
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-stone-600">Họ và tên</label>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+              {t('profile.fullName')}
+            </label>
             <div className="relative">
               <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
               <input
@@ -130,7 +136,7 @@ export default function RegisterPage() {
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Nguyễn Văn A"
+                placeholder={t('cart.receiverNamePlaceholder')}
                 className="h-10.5 w-full rounded-xl border border-stone-200 bg-stone-50 pl-10 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
@@ -157,7 +163,9 @@ export default function RegisterPage() {
                 className="inline-flex h-10.5 shrink-0 items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 text-xs font-bold text-orange-700 transition hover:bg-orange-100 disabled:opacity-50"
               >
                 {sendingOtp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {otpCooldown > 0 ? `Gửi lại (${otpCooldown}s)` : 'Gửi mã OTP'}
+                {otpCooldown > 0
+                  ? t('profile.resendCooldown', { sec: otpCooldown })
+                  : t('profile.sendOtp')}
               </button>
             </div>
           </div>
@@ -165,7 +173,7 @@ export default function RegisterPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                Mã OTP (6 số)
+                {t('auth.otpEmail')}
               </label>
               <div className="relative">
                 <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -184,7 +192,7 @@ export default function RegisterPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                Số điện thoại
+                {t('auth.phoneLabel')}
               </label>
               <div className="relative">
                 <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -204,14 +212,16 @@ export default function RegisterPage() {
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-semibold text-stone-600">Mật khẩu</label>
+              <label className="text-xs font-semibold text-stone-600">
+                {t('auth.passwordLabel')}
+              </label>
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 hover:text-stone-700"
               >
                 {showPassword ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                {showPassword ? 'Ẩn' : 'Hiện'}
+                {showPassword ? t('common.hide') : t('common.show')}
               </button>
             </div>
             <div className="relative">
@@ -223,7 +233,7 @@ export default function RegisterPage() {
                 maxLength={100}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Tối thiểu 6 ký tự"
+                placeholder={t('auth.min6Chars')}
                 className="h-10.5 w-full rounded-xl border border-stone-200 bg-stone-50 pl-10 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
@@ -231,7 +241,7 @@ export default function RegisterPage() {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-              Xác nhận mật khẩu
+              {t('auth.confirmPassword')}
             </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -242,7 +252,7 @@ export default function RegisterPage() {
                 maxLength={100}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Nhập lại mật khẩu"
+                placeholder={t('auth.reenterPassword')}
                 className="h-10.5 w-full rounded-xl border border-stone-200 bg-stone-50 pl-10 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
@@ -254,14 +264,14 @@ export default function RegisterPage() {
             className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 text-sm font-bold text-white shadow-md shadow-orange-600/20 transition hover:bg-orange-700 disabled:opacity-50"
           >
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Đăng ký tài khoản
+            {t('auth.registerBtn')}
           </button>
         </form>
 
         <p className="mt-6 text-center text-sm text-stone-500">
-          Đã có tài khoản?{' '}
+          {t('auth.alreadyHaveAccount')}{' '}
           <Link to="/login" className="font-bold text-orange-600 hover:underline">
-            Đăng nhập
+            {t('auth.loginTitle')}
           </Link>
         </p>
       </div>

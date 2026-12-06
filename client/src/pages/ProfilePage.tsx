@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { formatDate, getApiErrorMessage, getInitials, getValidImageUrl } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
 import type { TwoFactorSetupRes } from '../types/api'
 
@@ -23,6 +24,7 @@ type TabKey = 'info' | 'password' | '2fa'
 
 export default function ProfilePage() {
   const { user, isLoading, refreshProfile } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
 
   const [tab, setTab] = useState<TabKey>('info')
@@ -80,11 +82,11 @@ export default function ProfilePage() {
     const cleanName = name.trim()
     const cleanPhone = phoneNumber.trim()
     if (!cleanName) {
-      toast.warning('Vui lòng nhập họ tên.')
+      toast.warning(t('profile.nameRequired'))
       return
     }
     if (cleanPhone.length < 9 || cleanPhone.length > 15) {
-      toast.warning('Số điện thoại phải từ 9 đến 15 ký tự.')
+      toast.warning(t('profile.phoneInvalid'))
       return
     }
     setSavingProfile(true)
@@ -95,9 +97,9 @@ export default function ProfilePage() {
         avatar: avatar.trim() || null
       })
       await refreshProfile()
-      toast.success('Đã cập nhật thông tin cá nhân.')
+      toast.success(t('profile.updatedSuccess'))
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể cập nhật hồ sơ.'))
+      toast.error(getApiErrorMessage(err, t('profile.updateFailed'), lang))
     } finally {
       setSavingProfile(false)
     }
@@ -106,11 +108,11 @@ export default function ProfilePage() {
   const handleChangePassword = async (e: FormEvent) => {
     e.preventDefault()
     if (newPassword.length < 6) {
-      toast.warning('Mật khẩu mới phải có ít nhất 6 ký tự.')
+      toast.warning(t('profile.passwordMin'))
       return
     }
     if (newPassword !== confirmNewPassword) {
-      toast.warning('Mật khẩu xác nhận không khớp.')
+      toast.warning(t('profile.passwordMismatch'))
       return
     }
     setSavingPassword(true)
@@ -123,9 +125,9 @@ export default function ProfilePage() {
       setCurrentPassword('')
       setNewPassword('')
       setConfirmNewPassword('')
-      toast.success('Đổi mật khẩu thành công!')
+      toast.success(t('profile.passwordChanged'))
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể đổi mật khẩu.'))
+      toast.error(getApiErrorMessage(err, t('profile.passwordFailed'), lang))
     } finally {
       setSavingPassword(false)
     }
@@ -136,9 +138,9 @@ export default function ProfilePage() {
     try {
       const res = await http.post<TwoFactorSetupRes>('/auth/2fa/setup', {})
       setSetupData(res.data)
-      toast.success('Đã tạo mã bí mật 2FA. Hãy lưu lại vào ứng dụng Authenticator.')
+      toast.success(t('profile.setup2faSuccess'))
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể thiết lập 2FA.'))
+      toast.error(getApiErrorMessage(err, t('profile.setup2faFailed'), lang))
     } finally {
       setSettingUp2fa(false)
     }
@@ -153,9 +155,9 @@ export default function ProfilePage() {
         type: 'DISABLE_2FA'
       })
       setOtpCooldown(60)
-      toast.success('Đã gửi mã OTP tới email của bạn.')
+      toast.success(t('profile.otpSentEmail'))
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể gửi mã OTP.'))
+      toast.error(getApiErrorMessage(err, t('profile.otpSendFailed'), lang))
     } finally {
       setSendingOtp(false)
     }
@@ -165,7 +167,7 @@ export default function ProfilePage() {
     e.preventDefault()
     const clean = disableCode.trim()
     if (clean.length !== 6) {
-      toast.warning('Vui lòng nhập đúng 6 ký tự mã xác thực.')
+      toast.warning(t('profile.code6Digits'))
       return
     }
     setDisabling2fa(true)
@@ -174,9 +176,9 @@ export default function ProfilePage() {
       await http.post('/auth/2fa/disable', payload)
       setSetupData(null)
       setDisableCode('')
-      toast.success('Đã tắt xác thực 2FA.')
+      toast.success(t('profile.disable2faSuccess'))
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Không thể tắt xác thực 2FA.'))
+      toast.error(getApiErrorMessage(err, t('profile.disable2faFailed'), lang))
     } finally {
       setDisabling2fa(false)
     }
@@ -185,9 +187,9 @@ export default function ProfilePage() {
   const copyText = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value)
-      toast.success(`Đã sao chép ${label}.`)
+      toast.success(t('common.copiedLabel', { label }))
     } catch {
-      toast.error('Không thể sao chép tự động.')
+      toast.error(t('common.copyFailed'))
     }
   }
 
@@ -202,13 +204,13 @@ export default function ProfilePage() {
   if (!user) {
     return (
       <div className="rounded-3xl border border-stone-200 bg-white p-10 text-center">
-        <p className="text-sm text-stone-600">Không thể tải thông tin hồ sơ.</p>
+        <p className="text-sm text-stone-600">{t('profile.loadError')}</p>
         <button
           type="button"
           onClick={() => void refreshProfile()}
           className="mt-3 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white"
         >
-          Tải lại
+          {t('profile.reload')}
         </button>
       </div>
     )
@@ -255,23 +257,25 @@ export default function ProfilePage() {
                 {user.status}
               </span>
               <span className="text-xs text-stone-400">
-                {user.role.permissions.length} quyền hạn
+                {t('profile.permissionsCount', { count: user.role.permissions.length })}
               </span>
             </div>
           </div>
         </div>
         <div className="text-xs text-stone-400 sm:text-right">
           <p>ID: #{user.id}</p>
-          <p className="mt-0.5">Tham gia: {formatDate(user.createdAt, false)}</p>
+          <p className="mt-0.5">
+            {t('profile.joinedAt', { date: formatDate(user.createdAt, false, lang) })}
+          </p>
         </div>
       </section>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 rounded-2xl border border-stone-200/80 bg-white p-2">
         {[
-          { key: 'info' as const, label: 'Thông tin cá nhân', icon: User },
-          { key: 'password' as const, label: 'Đổi mật khẩu', icon: KeyRound },
-          { key: '2fa' as const, label: 'Bảo mật 2FA', icon: ShieldCheck }
+          { key: 'info' as const, label: t('profile.tabInfo'), icon: User },
+          { key: 'password' as const, label: t('profile.tabPassword'), icon: KeyRound },
+          { key: '2fa' as const, label: t('profile.tab2fa'), icon: ShieldCheck }
         ].map((item) => {
           const Icon = item.icon
           const active = tab === item.key
@@ -298,10 +302,8 @@ export default function ProfilePage() {
         {tab === 'info' && (
           <form onSubmit={(e) => void handleSaveProfile(e)} className="max-w-xl space-y-5">
             <div>
-              <h2 className="text-base font-bold text-stone-900">Cập nhật hồ sơ</h2>
-              <p className="mt-0.5 text-xs text-stone-500">
-                Thay đổi tên hiển thị, số điện thoại và ảnh đại diện (URL).
-              </p>
+              <h2 className="text-base font-bold text-stone-900">{t('profile.editTitle')}</h2>
+              <p className="mt-0.5 text-xs text-stone-500">{t('profile.editDesc')}</p>
             </div>
 
             <div>
@@ -315,7 +317,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-stone-600">Họ và tên</label>
+              <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+                {t('profile.fullName')}
+              </label>
               <div className="relative">
                 <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
                 <input
@@ -331,7 +335,7 @@ export default function ProfilePage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                Số điện thoại (9–15 ký tự)
+                {t('profile.phoneRange')}
               </label>
               <div className="relative">
                 <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -346,15 +350,13 @@ export default function ProfilePage() {
                 />
               </div>
               {!user.phoneNumber && (
-                <p className="mt-1 text-[11px] text-amber-700">
-                  Tài khoản Google chưa có số điện thoại. Vui lòng cập nhật số điện thoại (9–15 ký tự).
-                </p>
+                <p className="mt-1 text-[11px] text-amber-700">{t('profile.googlePhoneHint')}</p>
               )}
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                URL ảnh đại diện (để trống nếu không dùng)
+                {t('profile.avatarUrlLabel')}
               </label>
               <div className="flex items-center gap-3">
                 <input
@@ -367,7 +369,7 @@ export default function ProfilePage() {
                 {previewAvatar && !avatarPreviewError && (
                   <img
                     src={previewAvatar}
-                    alt="Xem trước avatar"
+                    alt={t('profile.avatarPreviewAlt')}
                     onError={() => setAvatarPreviewError(true)}
                     className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-stone-200"
                   />
@@ -385,7 +387,7 @@ export default function ProfilePage() {
               ) : (
                 <CheckCircle2 className="h-4 w-4" />
               )}
-              Lưu thay đổi
+              {t('common.save')}
             </button>
           </form>
         )}
@@ -394,10 +396,8 @@ export default function ProfilePage() {
           <form onSubmit={(e) => void handleChangePassword(e)} className="max-w-xl space-y-5">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-stone-900">Đổi mật khẩu</h2>
-                <p className="mt-0.5 text-xs text-stone-500">
-                  Mật khẩu mới tối thiểu 6 ký tự.
-                </p>
+                <h2 className="text-base font-bold text-stone-900">{t('profile.passwordTitle')}</h2>
+                <p className="mt-0.5 text-xs text-stone-500">{t('profile.passwordDesc')}</p>
               </div>
               <button
                 type="button"
@@ -405,13 +405,13 @@ export default function ProfilePage() {
                 className="inline-flex items-center gap-1 text-xs font-medium text-stone-500 hover:text-stone-800"
               >
                 {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                {showPasswords ? 'Ẩn' : 'Hiện'}
+                {showPasswords ? t('common.hide') : t('common.show')}
               </button>
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                Mật khẩu hiện tại
+                {t('profile.currentPassword')}
               </label>
               <input
                 type={showPasswords ? 'text' : 'password'}
@@ -425,7 +425,7 @@ export default function ProfilePage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                Mật khẩu mới
+                {t('profile.newPassword')}
               </label>
               <input
                 type={showPasswords ? 'text' : 'password'}
@@ -440,7 +440,7 @@ export default function ProfilePage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                Xác nhận mật khẩu mới
+                {t('profile.confirmNewPassword')}
               </label>
               <input
                 type={showPasswords ? 'text' : 'password'}
@@ -459,7 +459,7 @@ export default function ProfilePage() {
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-orange-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:opacity-50"
             >
               {savingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
-              Cập nhật mật khẩu
+              {t('profile.updatePasswordBtn')}
             </button>
           </form>
         )}
@@ -471,12 +471,9 @@ export default function ProfilePage() {
               <div>
                 <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
                   <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                  Thiết lập xác thực 2 yếu tố (TOTP)
+                  {t('profile.setup2faTitle')}
                 </h2>
-                <p className="mt-1 text-sm text-stone-500">
-                  Bật 2FA để bảo vệ tài khoản bằng mã 6 số từ Google Authenticator, Authy hoặc
-                  1Password. Khóa bí mật chỉ hiển thị cục bộ, không gửi ra dịch vụ QR bên ngoài.
-                </p>
+                <p className="mt-1 text-sm text-stone-500">{t('profile.setup2faDesc')}</p>
               </div>
 
               <button
@@ -490,17 +487,17 @@ export default function ProfilePage() {
                 ) : (
                   <ShieldCheck className="h-4 w-4" />
                 )}
-                Thiết lập 2FA
+                {t('profile.setup2faBtn')}
               </button>
 
               {setupData && (
                 <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
                   <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                    Thông tin cấu hình Authenticator (hãy lưu an toàn)
+                    {t('profile.authConfigTitle')}
                   </p>
                   <div>
                     <span className="text-xs font-medium text-stone-600">
-                      Secret key (nhập thủ công trong ứng dụng):
+                      {t('profile.secretKeyLabel')}
                     </span>
                     <div className="mt-1 flex items-center gap-2">
                       <code className="flex-1 overflow-x-auto rounded-lg bg-white px-3 py-2 font-mono text-xs font-bold text-stone-900 ring-1 ring-emerald-200">
@@ -512,7 +509,7 @@ export default function ProfilePage() {
                         className="inline-flex h-9 items-center gap-1 rounded-lg bg-white px-3 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
                       >
                         <Copy className="h-3.5 w-3.5" />
-                        Sao chép
+                        {t('common.copy')}
                       </button>
                     </div>
                   </div>
@@ -529,7 +526,7 @@ export default function ProfilePage() {
                         className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-white px-3 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
                       >
                         <Copy className="h-3.5 w-3.5" />
-                        Sao chép
+                        {t('common.copy')}
                       </button>
                     </div>
                   </div>
@@ -545,11 +542,9 @@ export default function ProfilePage() {
               <div>
                 <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
                   <ShieldOff className="h-5 w-5 text-red-600" />
-                  Tắt xác thực 2FA
+                  {t('profile.disable2faTitle')}
                 </h2>
-                <p className="mt-1 text-xs text-stone-500">
-                  Chỉ chọn 1 trong 2 phương thức: mã TOTP từ ứng dụng hoặc mã OTP gửi về email.
-                </p>
+                <p className="mt-1 text-xs text-stone-500">{t('profile.disable2faDesc')}</p>
               </div>
 
               <div className="flex flex-wrap gap-3">
@@ -570,7 +565,7 @@ export default function ProfilePage() {
                     }}
                     className="accent-orange-600"
                   />
-                  Mã TOTP (6 số)
+                  {t('profile.totpMethod')}
                 </label>
                 <label
                   className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
@@ -589,7 +584,7 @@ export default function ProfilePage() {
                     }}
                     className="accent-orange-600"
                   />
-                  Mã OTP Email (6 số)
+                  {t('profile.otpEmailMethod')}
                 </label>
               </div>
 
@@ -601,7 +596,11 @@ export default function ProfilePage() {
                   required
                   value={disableCode}
                   onChange={(e) => setDisableCode(e.target.value.replace(/\s/g, ''))}
-                  placeholder={disableMode === 'totp' ? 'Nhập 6 số TOTP' : 'Nhập 6 số OTP từ email'}
+                  placeholder={
+                    disableMode === 'totp'
+                      ? t('profile.totpPlaceholder')
+                      : t('profile.otpEmailPlaceholder')
+                  }
                   className="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 font-mono text-sm tracking-widest focus:border-orange-500 focus:bg-white focus:outline-none"
                 />
                 {disableMode === 'otp' && (
@@ -612,7 +611,9 @@ export default function ProfilePage() {
                     className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
                   >
                     {sendingOtp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    {otpCooldown > 0 ? `Gửi lại (${otpCooldown}s)` : 'Gửi mã OTP'}
+                    {otpCooldown > 0
+                      ? t('profile.resendCooldown', { sec: otpCooldown })
+                      : t('profile.sendOtp')}
                   </button>
                 )}
               </div>
@@ -623,7 +624,7 @@ export default function ProfilePage() {
                 className="inline-flex h-10 items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-5 text-sm font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
               >
                 {disabling2fa && <Loader2 className="h-4 w-4 animate-spin" />}
-                Tắt 2FA
+                {t('profile.disable2faBtn')}
               </button>
             </form>
           </div>

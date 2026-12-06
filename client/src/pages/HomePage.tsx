@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   ArrowRight,
@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import Pagination from '../components/Pagination'
 import ProductImage from '../components/ProductImage'
-import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import {
   formatCurrency,
@@ -25,6 +24,7 @@ import {
   getLocalizedProductName,
   getValidImageUrl
 } from '../lib/format'
+import { translateVariantAxis, useI18n } from '../lib/i18n'
 import http from '../lib/http'
 import type {
   Brand,
@@ -40,13 +40,6 @@ const PAGE_LIMIT = 12
 
 type SortOptionKey = 'newest' | 'price_asc' | 'price_desc' | 'sale'
 
-const SORT_OPTIONS: Array<{ key: SortOptionKey; label: string; sortBy: SortBy; orderBy: OrderBy }> = [
-  { key: 'newest', label: 'Mới nhất', sortBy: 'createdAt', orderBy: 'desc' },
-  { key: 'sale', label: 'Bán chạy', sortBy: 'sale', orderBy: 'desc' },
-  { key: 'price_asc', label: 'Giá thấp → cao', sortBy: 'price', orderBy: 'asc' },
-  { key: 'price_desc', label: 'Giá cao → thấp', sortBy: 'price', orderBy: 'desc' }
-]
-
 function parseNumberList(values: string[]): number[] {
   return values
     .map((v) => Number(v))
@@ -54,9 +47,21 @@ function parseNumberList(values: string[]): number[] {
 }
 
 export default function HomePage() {
-  const { lang } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
+
+  const sortOptions = useMemo<
+    Array<{ key: SortOptionKey; label: string; sortBy: SortBy; orderBy: OrderBy }>
+  >(
+    () => [
+      { key: 'newest', label: t('home.sortNewest'), sortBy: 'createdAt', orderBy: 'desc' },
+      { key: 'sale', label: t('home.sortSale'), sortBy: 'sale', orderBy: 'desc' },
+      { key: 'price_asc', label: t('home.sortPriceAsc'), sortBy: 'price', orderBy: 'asc' },
+      { key: 'price_desc', label: t('home.sortPriceDesc'), sortBy: 'price', orderBy: 'desc' }
+    ],
+    [t]
+  )
 
   const [categories, setCategories] = useState<Category[]>([])
   const [brands, setBrands] = useState<Brand[]>([])
@@ -66,6 +71,7 @@ export default function HomePage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
+  const productsRequestIdRef = useRef(0)
 
   // Read filters directly from URL
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
@@ -92,9 +98,9 @@ export default function HomePage() {
   }, [minPriceParam, maxPriceParam])
 
   const activeSortKey: SortOptionKey = useMemo(() => {
-    const match = SORT_OPTIONS.find((s) => s.sortBy === sortByParam && s.orderBy === orderByParam)
+    const match = sortOptions.find((s) => s.sortBy === sortByParam && s.orderBy === orderByParam)
     return match?.key ?? 'newest'
-  }, [sortByParam, orderByParam])
+  }, [sortOptions, sortByParam, orderByParam])
 
   // Load categories & brands once per language change
   useEffect(() => {
@@ -141,6 +147,7 @@ export default function HomePage() {
   }, [brands, lang])
 
   const fetchProducts = useCallback(async () => {
+    const reqId = ++productsRequestIdRef.current
     setIsLoading(true)
     setError(null)
     try {
@@ -159,19 +166,34 @@ export default function HomePage() {
           orderBy: orderByParam
         }
       })
+      if (productsRequestIdRef.current !== reqId) return
       setProducts(res.data.data)
       setTotalItems(res.data.totalItems)
       setTotalPages(Math.max(1, res.data.totalPages))
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể tải danh sách sản phẩm.'))
+      if (productsRequestIdRef.current !== reqId) return
+      setError(getApiErrorMessage(err, t('home.loadError'), lang))
     } finally {
-      setIsLoading(false)
+      if (productsRequestIdRef.current === reqId) {
+        setIsLoading(false)
+      }
     }
-  }, [page, nameFilter, selectedCategories, selectedBrands, minPriceParam, maxPriceParam, sortByParam, orderByParam])
+  }, [
+    page,
+    nameFilter,
+    selectedCategories,
+    selectedBrands,
+    minPriceParam,
+    maxPriceParam,
+    sortByParam,
+    orderByParam,
+    lang,
+    t
+  ])
 
   useEffect(() => {
     void fetchProducts()
-  }, [fetchProducts, lang])
+  }, [fetchProducts])
 
   const updateParams = (mutator: (next: URLSearchParams) => void, resetPage = true) => {
     const next = new URLSearchParams(searchParams)
@@ -187,7 +209,6 @@ export default function HomePage() {
       if (current.includes(id)) {
         for (const c of current) if (c !== id) next.append('categories', String(c))
       } else {
-        // Single active pill feels crisp when clicking category strip; append preserves multi if needed
         next.append('categories', String(id))
       }
     })
@@ -219,7 +240,7 @@ export default function HomePage() {
     const hasMin = Boolean(minPriceInput.trim()) && Number.isFinite(min) && min > 0
     const hasMax = Boolean(maxPriceInput.trim()) && Number.isFinite(max) && max > 0
     if (hasMin && hasMax && Math.floor(min) > Math.floor(max)) {
-      toast.warning('Giá tối thiểu không được lớn hơn giá tối đa.')
+      toast.warning(t('home.priceInvalid'))
       return
     }
     updateParams((next) => {
@@ -237,7 +258,7 @@ export default function HomePage() {
     setMobileFilterOpen(false)
   }
 
-  const handleSortChange = (option: (typeof SORT_OPTIONS)[number]) => {
+  const handleSortChange = (option: (typeof sortOptions)[number]) => {
     updateParams((next) => {
       next.set('sortBy', option.sortBy)
       next.set('orderBy', option.orderBy)
@@ -261,7 +282,7 @@ export default function HomePage() {
         <div className="mb-3 flex items-center justify-between">
           <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-500">
             <Tag className="h-3.5 w-3.5 text-orange-600" />
-            Thương hiệu
+            {t('home.brandsTitle')}
           </h3>
           {selectedBrands.length > 0 && (
             <button
@@ -269,12 +290,12 @@ export default function HomePage() {
               onClick={() => updateParams((next) => next.delete('brandIds'))}
               className="text-xs font-medium text-orange-600 hover:underline"
             >
-              Xóa
+              {t('common.clear')}
             </button>
           )}
         </div>
         {brandGroups.length === 0 ? (
-          <p className="text-xs text-stone-400">Chưa có thương hiệu</p>
+          <p className="text-xs text-stone-400">{t('home.brandsEmpty')}</p>
         ) : (
           <div className="space-y-1.5">
             {brandGroups.map((group) => {
@@ -313,7 +334,7 @@ export default function HomePage() {
       {/* Price range */}
       <div className="border-t border-stone-100 pt-5">
         <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-stone-500">
-          Khoảng giá (₫)
+          {t('home.priceRangeTitle')}
         </h3>
         <form onSubmit={handleApplyPrice} className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2">
@@ -323,7 +344,7 @@ export default function HomePage() {
               step={1000}
               value={minPriceInput}
               onChange={(e) => setMinPriceInput(e.target.value)}
-              placeholder="Từ"
+              placeholder={t('home.priceFrom')}
               className="h-9 w-full rounded-lg border border-stone-200 bg-stone-50 px-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-orange-500 focus:bg-white focus:outline-none"
             />
             <input
@@ -332,7 +353,7 @@ export default function HomePage() {
               step={1000}
               value={maxPriceInput}
               onChange={(e) => setMaxPriceInput(e.target.value)}
-              placeholder="Đến"
+              placeholder={t('home.priceTo')}
               className="h-9 w-full rounded-lg border border-stone-200 bg-stone-50 px-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-orange-500 focus:bg-white focus:outline-none"
             />
           </div>
@@ -340,7 +361,7 @@ export default function HomePage() {
             type="submit"
             className="w-full rounded-xl bg-stone-900 py-2 text-xs font-semibold text-white transition hover:bg-orange-600"
           >
-            Áp dụng mức giá
+            {t('home.priceApply')}
           </button>
         </form>
       </div>
@@ -353,7 +374,7 @@ export default function HomePage() {
           className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white py-2 text-xs font-semibold text-stone-600 transition hover:border-orange-300 hover:text-orange-600"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          Đặt lại tất cả bộ lọc
+          {t('home.resetFilters')}
         </button>
       )}
     </div>
@@ -370,14 +391,13 @@ export default function HomePage() {
           <div className="max-w-2xl space-y-3">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tracking-wide text-orange-50 backdrop-blur-xs">
               <Sparkles className="h-3.5 w-3.5 text-amber-200" />
-              Ưu đãi mua sắm mỗi ngày
+              {t('home.heroBadge')}
             </span>
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-4xl">
-              Khám phá sản phẩm chính hãng, giao nhanh tận nơi
+              {t('home.heroTitle')}
             </h1>
             <p className="text-sm leading-relaxed text-orange-100 sm:text-base">
-              Đa dạng danh mục, dễ dàng lựa chọn màu sắc và kích cỡ phù hợp, đặt hàng thuận tiện và
-              theo dõi đơn trực tuyến.
+              {t('home.heroDesc')}
             </p>
           </div>
 
@@ -386,7 +406,7 @@ export default function HomePage() {
               href="#catalog"
               className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-orange-700 shadow-sm transition hover:bg-orange-50"
             >
-              Mua sắm ngay
+              {t('home.heroShopNow')}
               <ArrowRight className="h-4 w-4" />
             </a>
             <Link
@@ -394,7 +414,7 @@ export default function HomePage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 backdrop-blur-xs transition hover:bg-white/25"
             >
               <PackageCheck className="h-4 w-4" />
-              Theo dõi đơn hàng
+              {t('home.heroTrackOrders')}
             </Link>
           </div>
         </div>
@@ -402,31 +422,36 @@ export default function HomePage() {
         <div className="relative mt-6 flex flex-wrap gap-x-6 gap-y-2 border-t border-white/15 pt-4 text-xs font-medium text-orange-100">
           <span className="inline-flex items-center gap-1.5">
             <Truck className="h-3.5 w-3.5 text-amber-200" />
-            Giao hàng nhanh toàn quốc
+            {t('home.heroFastShip')}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-amber-200" />
-            Thanh toán an toàn, bảo mật
+            {t('home.heroSecurePay')}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Layers className="h-3.5 w-3.5 text-amber-200" />
-            {totalItems > 0 ? `${totalItems} sản phẩm đang mở bán` : 'Sản phẩm cập nhật mỗi ngày'}
+            {totalItems > 0
+              ? t('home.heroCount', { count: totalItems })
+              : t('home.heroFallbackCount')}
           </span>
         </div>
       </section>
 
       {/* Categories Strip */}
       {categories.length > 0 && (
-        <section aria-label="Danh mục sản phẩm" className="rounded-2xl border border-stone-200/80 bg-white p-4">
+        <section
+          aria-label={t('home.categoriesAria')}
+          className="rounded-2xl border border-stone-200/80 bg-white p-4"
+        >
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-stone-900">Danh mục nổi bật</h2>
+            <h2 className="text-sm font-bold text-stone-900">{t('home.categoriesTitle')}</h2>
             {selectedCategories.length > 0 && (
               <button
                 type="button"
                 onClick={clearCategories}
                 className="text-xs font-semibold text-orange-600 hover:underline"
               >
-                Xem tất cả
+                {t('home.viewAll')}
               </button>
             )}
           </div>
@@ -440,7 +465,7 @@ export default function HomePage() {
                   : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:border-stone-300 hover:bg-white'
               }`}
             >
-              <span>Tất cả</span>
+              <span>{t('common.all')}</span>
             </button>
             {categories.map((cat) => {
               const active = selectedCategories.includes(cat.id)
@@ -478,7 +503,7 @@ export default function HomePage() {
         <aside className="hidden w-64 shrink-0 rounded-2xl border border-stone-200/80 bg-white p-5 lg:sticky lg:top-22 lg:block">
           <div className="mb-4 flex items-center gap-2 border-b border-stone-100 pb-3">
             <SlidersHorizontal className="h-4 w-4 text-orange-600" />
-            <h2 className="text-sm font-bold text-stone-900">Bộ lọc tìm kiếm</h2>
+            <h2 className="text-sm font-bold text-stone-900">{t('home.filtersTitle')}</h2>
           </div>
           {filterSidebarContent}
         </aside>
@@ -494,14 +519,16 @@ export default function HomePage() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-700 lg:hidden"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 text-orange-600" />
-                Bộ lọc
+                {t('home.filtersShort')}
               </button>
               <p className="text-sm text-stone-600">
                 {isLoading ? (
-                  'Đang tải sản phẩm…'
+                  t('home.loadingProducts')
                 ) : (
                   <>
-                    Tìm thấy <span className="font-bold text-stone-900">{totalItems}</span> sản phẩm
+                    {t('home.foundPrefix')}{' '}
+                    <span className="font-bold text-stone-900">{totalItems}</span>{' '}
+                    {t('home.foundSuffix')}
                   </>
                 )}
               </p>
@@ -509,9 +536,9 @@ export default function HomePage() {
 
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 hidden text-xs font-medium text-stone-400 sm:inline">
-                Sắp xếp:
+                {t('home.sortLabel')}
               </span>
-              {SORT_OPTIONS.map((opt) => (
+              {sortOptions.map((opt) => (
                 <button
                   key={opt.key}
                   type="button"
@@ -532,7 +559,7 @@ export default function HomePage() {
           {mobileFilterOpen && (
             <div className="rounded-2xl border border-stone-200 bg-white p-4 lg:hidden">
               <div className="mb-3 flex items-center justify-between border-b border-stone-100 pb-2.5">
-                <h2 className="text-sm font-bold text-stone-900">Bộ lọc</h2>
+                <h2 className="text-sm font-bold text-stone-900">{t('home.filtersShort')}</h2>
                 <button
                   type="button"
                   onClick={() => setMobileFilterOpen(false)}
@@ -550,7 +577,8 @@ export default function HomePage() {
             <div className="flex flex-wrap items-center gap-2">
               {nameFilter && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-200">
-                  Từ khóa: <strong className="text-stone-900">&ldquo;{nameFilter}&rdquo;</strong>
+                  {t('home.chipKeyword')}{' '}
+                  <strong className="text-stone-900">&ldquo;{nameFilter}&rdquo;</strong>
                   <button
                     type="button"
                     onClick={() => updateParams((n) => n.delete('name'))}
@@ -568,7 +596,7 @@ export default function HomePage() {
                     key={`cat-${id}`}
                     className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700 ring-1 ring-orange-200"
                   >
-                    Danh mục: {catName}
+                    {t('home.chipCategory')} {catName}
                     <button
                       type="button"
                       onClick={() => toggleCategory(id)}
@@ -586,7 +614,7 @@ export default function HomePage() {
                     key={`br-grp-${group.key}`}
                     className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-200"
                   >
-                    Thương hiệu: {group.name}
+                    {t('home.chipBrand')} {group.name}
                     <button
                       type="button"
                       onClick={() => toggleBrandGroup(group.ids)}
@@ -603,7 +631,7 @@ export default function HomePage() {
                     key={`br-${id}`}
                     className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-200"
                   >
-                    Thương hiệu #{id}
+                    {t('home.chipBrandId', { id })}
                     <button
                       type="button"
                       onClick={() => toggleBrandGroup([id])}
@@ -615,8 +643,9 @@ export default function HomePage() {
                 ))}
               {(minPriceParam || maxPriceParam) && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-200">
-                  Giá: {minPriceParam ? formatCurrency(Number(minPriceParam)) : '0 ₫'} –{' '}
-                  {maxPriceParam ? formatCurrency(Number(maxPriceParam)) : '∞'}
+                  {t('home.chipPrice')}{' '}
+                  {minPriceParam ? formatCurrency(Number(minPriceParam), lang) : '0 ₫'} –{' '}
+                  {maxPriceParam ? formatCurrency(Number(maxPriceParam), lang) : '∞'}
                   <button
                     type="button"
                     onClick={() =>
@@ -636,7 +665,7 @@ export default function HomePage() {
                 onClick={clearAllFilters}
                 className="text-xs font-semibold text-orange-600 hover:underline"
               >
-                Xóa tất cả
+                {t('common.clearAll')}
               </button>
             </div>
           )}
@@ -651,7 +680,7 @@ export default function HomePage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-700"
               >
                 <RefreshCw className="h-4 w-4" />
-                Thử lại
+                {t('common.retry')}
               </button>
             </div>
           )}
@@ -679,10 +708,8 @@ export default function HomePage() {
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-stone-100 text-stone-400">
                 <Layers className="h-7 w-7" />
               </div>
-              <h3 className="text-base font-bold text-stone-900">Không tìm thấy sản phẩm phù hợp</h3>
-              <p className="max-w-sm text-sm text-stone-500">
-                Thử thay đổi từ khóa tìm kiếm, danh mục hoặc khoảng giá để xem thêm sản phẩm.
-              </p>
+              <h3 className="text-base font-bold text-stone-900">{t('home.emptyTitle')}</h3>
+              <p className="max-w-sm text-sm text-stone-500">{t('home.emptyDesc')}</p>
               {hasActiveFilters && (
                 <button
                   type="button"
@@ -690,7 +717,7 @@ export default function HomePage() {
                   className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-700"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  Xóa bộ lọc
+                  {t('home.clearFiltersBtn')}
                 </button>
               )}
             </div>
@@ -729,7 +756,7 @@ export default function HomePage() {
                         )}
                         {product.variants.length > 0 && (
                           <span className="absolute bottom-2.5 right-2.5 rounded-lg bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-stone-600 ring-1 ring-black/5 backdrop-blur-xs">
-                            {product.variants.length} phân loại
+                            {t('home.variantsBadge', { count: product.variants.length })}
                           </span>
                         )}
                       </div>
@@ -745,7 +772,7 @@ export default function HomePage() {
                               key={v.value}
                               className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500"
                             >
-                              {v.value}: {v.options.length}
+                              {translateVariantAxis(v.value, lang)}: {v.options.length}
                             </span>
                           ))}
                         </div>
@@ -753,17 +780,19 @@ export default function HomePage() {
                         <div className="mt-auto pt-3">
                           <div className="flex items-baseline gap-2">
                             <span className="text-base font-extrabold text-orange-600">
-                              {formatCurrency(product.basePrice)}
+                              {formatCurrency(product.basePrice, lang)}
                             </span>
                             {discount !== null && (
                               <span className="text-xs text-stone-400 line-through">
-                                {formatCurrency(product.virtualPrice)}
+                                {formatCurrency(product.virtualPrice, lang)}
                               </span>
                             )}
                           </div>
                           <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-400">
-                            <span>{brandNameById.get(product.brandId) ?? 'Chính hãng'}</span>
-                            {optionCount > 0 && <span>{optionCount} tùy chọn</span>}
+                            <span>{brandNameById.get(product.brandId) ?? t('common.official')}</span>
+                            {optionCount > 0 && (
+                              <span>{t('home.optionsBadge', { count: optionCount })}</span>
+                            )}
                           </div>
                         </div>
                       </div>

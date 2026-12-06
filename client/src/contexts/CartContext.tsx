@@ -38,11 +38,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
       })
       setGroups(res.data.data)
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể tải giỏ hàng.'))
+      setError(
+        getApiErrorMessage(
+          err,
+          lang === 'en' ? 'Unable to load shopping cart.' : 'Không thể tải giỏ hàng.',
+          lang
+        )
+      )
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [lang])
 
   useEffect(() => {
     if (isAuthenticated) {

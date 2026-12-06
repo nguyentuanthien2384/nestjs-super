@@ -4,11 +4,13 @@ import { ArrowLeft, KeyRound, Loader2, Lock, Mail } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { getApiErrorMessage } from '../lib/format'
+import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate()
   const { isAuthenticated } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
 
   useEffect(() => {
@@ -38,7 +40,7 @@ export default function ForgotPasswordPage() {
   const handleSendOtp = async () => {
     const cleanEmail = email.trim()
     if (!cleanEmail) {
-      toast.warning('Vui lòng nhập email đã đăng ký.')
+      toast.warning(t('auth.enterRegisteredEmail'))
       return
     }
     setSendingOtp(true)
@@ -49,9 +51,9 @@ export default function ForgotPasswordPage() {
         type: 'FORGOT_PASSWORD'
       })
       setOtpCooldown(60)
-      toast.success('Đã gửi mã OTP đặt lại mật khẩu về email.')
+      toast.success(t('auth.forgotOtpSent'))
     } catch (err) {
-      const msg = getApiErrorMessage(err, 'Không thể gửi mã OTP.')
+      const msg = getApiErrorMessage(err, t('profile.otpSendFailed'), lang)
       setError(msg)
       toast.error(msg)
     } finally {
@@ -64,15 +66,15 @@ export default function ForgotPasswordPage() {
     setError(null)
 
     if (code.trim().length !== 6) {
-      setError('Mã OTP phải gồm đúng 6 ký tự.')
+      setError(t('auth.otp6Invalid'))
       return
     }
     if (newPassword.length < 6) {
-      setError('Mật khẩu mới phải có ít nhất 6 ký tự.')
+      setError(t('profile.passwordMin'))
       return
     }
     if (newPassword !== confirmNewPassword) {
-      setError('Mật khẩu và mật khẩu xác nhận phải giống nhau.')
+      setError(t('profile.passwordMismatch'))
       return
     }
 
@@ -84,10 +86,10 @@ export default function ForgotPasswordPage() {
         newPassword,
         confirmNewPassword
       })
-      toast.success('Đặt lại mật khẩu thành công! Vui lòng đăng nhập.')
+      toast.success(t('auth.resetSuccess'))
       navigate('/login')
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Không thể đặt lại mật khẩu.'))
+      setError(getApiErrorMessage(err, t('auth.resetFailed'), lang))
     } finally {
       setIsSubmitting(false)
     }
@@ -100,10 +102,10 @@ export default function ForgotPasswordPage() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-600 ring-1 ring-orange-200">
             <KeyRound className="h-6 w-6" />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">Quên mật khẩu</h1>
-          <p className="mt-1 text-sm text-stone-500">
-            Nhận mã OTP qua email để tạo mật khẩu mới
-          </p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">
+            {t('auth.forgotTitle')}
+          </h1>
+          <p className="mt-1 text-sm text-stone-500">{t('auth.forgotSubtitle')}</p>
         </div>
 
         {error && (
@@ -134,13 +136,15 @@ export default function ForgotPasswordPage() {
                 className="inline-flex h-10.5 shrink-0 items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 text-xs font-bold text-orange-700 transition hover:bg-orange-100 disabled:opacity-50"
               >
                 {sendingOtp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {otpCooldown > 0 ? `(${otpCooldown}s)` : 'Gửi mã OTP'}
+                {otpCooldown > 0 ? `(${otpCooldown}s)` : t('profile.sendOtp')}
               </button>
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-stone-600">Mã OTP (6 số)</label>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+              {t('auth.otpEmail')}
+            </label>
             <div className="relative">
               <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
               <input
@@ -157,7 +161,9 @@ export default function ForgotPasswordPage() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-stone-600">Mật khẩu mới</label>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+              {t('profile.newPassword')}
+            </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
               <input
@@ -167,7 +173,7 @@ export default function ForgotPasswordPage() {
                 maxLength={100}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Tối thiểu 6 ký tự"
+                placeholder={t('auth.min6Chars')}
                 className="h-10.5 w-full rounded-xl border border-stone-200 bg-stone-50 pl-10 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
@@ -175,7 +181,7 @@ export default function ForgotPasswordPage() {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-              Xác nhận mật khẩu mới
+              {t('profile.confirmNewPassword')}
             </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -186,7 +192,7 @@ export default function ForgotPasswordPage() {
                 maxLength={100}
                 value={confirmNewPassword}
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
-                placeholder="Nhập lại mật khẩu mới"
+                placeholder={t('auth.reenterNewPassword')}
                 className="h-10.5 w-full rounded-xl border border-stone-200 bg-stone-50 pl-10 pr-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
               />
             </div>
@@ -198,7 +204,7 @@ export default function ForgotPasswordPage() {
             className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 text-sm font-bold text-white shadow-md shadow-orange-600/20 transition hover:bg-orange-700 disabled:opacity-50"
           >
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Đặt lại mật khẩu
+            {t('auth.resetPasswordBtn')}
           </button>
         </form>
 
@@ -208,7 +214,7 @@ export default function ForgotPasswordPage() {
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-600 hover:text-orange-600"
           >
             <ArrowLeft className="h-4 w-4" />
-            Quay lại đăng nhập
+            {t('auth.backToLogin')}
           </Link>
         </div>
       </div>

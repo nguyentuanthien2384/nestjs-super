@@ -7,17 +7,20 @@ import {
   ImagePlus,
   Info,
   Loader2,
+  MessageCircle,
   MessageSquare,
   Minus,
   Package,
   Pencil,
   Plus,
   ShoppingCart,
+  Store,
   Tag,
   Trash2,
   X,
   Zap
 } from 'lucide-react'
+import ImageUploadButton from '../components/ImageUploadButton'
 import Pagination from '../components/Pagination'
 import ProductImage from '../components/ProductImage'
 import RelatedProducts from '../components/RelatedProducts'
@@ -638,6 +641,33 @@ function ProductDetailView({ productId: numericId }: { productId: number }) {
               {t('product.buyNow')}
             </button>
           </div>
+
+          {product.createdById && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200/80 bg-stone-50/70 px-4 py-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-stone-700">
+                <Store className="h-4 w-4 text-orange-600" />
+                {t('product.shopLabel', { id: product.createdById })}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to={`/?createdById=${product.createdById}`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-semibold text-stone-700 transition hover:border-orange-300 hover:text-orange-700"
+                >
+                  <Store className="h-3.5 w-3.5" />
+                  {t('product.viewShopProducts')}
+                </Link>
+                {user?.id !== product.createdById && (
+                  <Link
+                    to={`/chat?to=${product.createdById}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 font-semibold text-orange-700 transition hover:bg-orange-100"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    {t('product.chatShop')}
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -914,6 +944,19 @@ function ProductDetailView({ productId: numericId }: { productId: number }) {
                     <Plus className="h-3.5 w-3.5" />
                     {t('common.add')}
                   </button>
+                  <ImageUploadButton
+                    multiple
+                    compact
+                    onUploaded={(urls) =>
+                      setEditMedias((prev) => {
+                        const existing = new Set(prev.map((m) => m.url))
+                        const additions = urls
+                          .filter((u) => !existing.has(u))
+                          .map((url) => ({ url, type: 'IMAGE' as MediaType }))
+                        return [...prev, ...additions]
+                      })
+                    }
+                  />
                 </div>
                 {editMedias.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">

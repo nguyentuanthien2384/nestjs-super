@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { CheckCircle2, Loader2, Pencil, Plus, Shield, Trash2, X } from 'lucide-react'
+import { CheckCircle2, Eye, Loader2, Pencil, Plus, Shield, Trash2, X } from 'lucide-react'
 import Pagination from '../Pagination'
 import { useToast } from '../../contexts/ToastContext'
 import { getApiErrorMessage } from '../../lib/format'
@@ -29,6 +29,9 @@ export default function RolesAdminTab() {
 
   const [deleteTarget, setDeleteTarget] = useState<Role | null>(null)
   const [deleting, setDeleting] = useState(false)
+
+  const [viewRole, setViewRole] = useState<RoleDetail | null>(null)
+  const [viewLoading, setViewLoading] = useState(false)
 
   const fetchRoles = useCallback(async () => {
     setIsLoading(true)
@@ -60,6 +63,31 @@ export default function RolesAdminTab() {
     }
     return Array.from(groups.entries())
   }, [allPermissions])
+
+  const viewPermissionsByModule = useMemo(() => {
+    if (!viewRole) return []
+    const groups = new Map<string, Permission[]>()
+    for (const p of viewRole.permissions) {
+      const key = p.module || 'Khác'
+      const list = groups.get(key)
+      if (list) list.push(p)
+      else groups.set(key, [p])
+    }
+    return Array.from(groups.entries())
+  }, [viewRole])
+
+  const openViewDetail = async (role: Role) => {
+    setViewRole(null)
+    setViewLoading(true)
+    try {
+      const res = await http.get<RoleDetail>(`/roles/${role.id}`)
+      setViewRole(res.data)
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Không thể tải chi tiết vai trò.'))
+    } finally {
+      setViewLoading(false)
+    }
+  }
 
   const openCreate = () => {
     setEditing(null)
@@ -222,6 +250,14 @@ export default function RolesAdminTab() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void openViewDetail(role)}
+                            title="Xem quyền hạn"
+                            className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-800"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             disabled={isBaseRole}
@@ -401,6 +437,72 @@ export default function RolesAdminTab() {
                   </button>
                 </div>
               </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(viewLoading || viewRole) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-stone-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-stone-900">
+                  {viewRole ? `Chi tiết vai trò: ${viewRole.name}` : 'Chi tiết vai trò'}
+                </h2>
+                {viewRole && (
+                  <p className="mt-0.5 text-xs text-stone-500">
+                    {viewRole.description || '—'} · {viewRole.permissions.length} quyền hạn
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewRole(null)
+                  setViewLoading(false)
+                }}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {viewLoading || !viewRole ? (
+              <div className="flex min-h-40 items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-orange-600" />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {viewPermissionsByModule.length === 0 ? (
+                  <p className="rounded-2xl bg-stone-50 p-6 text-center text-xs text-stone-500">
+                    Vai trò này chưa được gán quyền nào.
+                  </p>
+                ) : (
+                  <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+                    {viewPermissionsByModule.map(([mod, perms]) => (
+                      <div key={mod} className="rounded-2xl border border-stone-200 bg-stone-50/50 p-3.5">
+                        <p className="mb-2 text-xs font-bold uppercase tracking-wider text-stone-700">
+                          {mod} ({perms.length})
+                        </p>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {perms.map((p) => (
+                            <div
+                              key={p.id}
+                              className="rounded-xl border border-stone-200/80 bg-white px-3 py-2 text-xs"
+                            >
+                              <p className="truncate font-semibold text-stone-800">{p.name}</p>
+                              <p className="truncate font-mono text-[10px] text-stone-500">
+                                {p.method} {p.path}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>

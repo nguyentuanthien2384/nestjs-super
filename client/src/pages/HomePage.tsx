@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useSearchParams } from 'react-router'
 import {
   ArrowRight,
+  ChevronRight,
   Layers,
   PackageCheck,
   RefreshCw,
@@ -9,6 +10,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Store,
   Tag,
   Truck,
   X
@@ -79,6 +81,10 @@ export default function HomePage() {
   )
   const minPriceParam = searchParams.get('minPrice') ?? ''
   const maxPriceParam = searchParams.get('maxPrice') ?? ''
+  const rawCreatedById = Number(searchParams.get('createdById'))
+  const createdByIdFilter =
+    Number.isInteger(rawCreatedById) && rawCreatedById > 0 ? rawCreatedById : null
+  const shopNameParam = searchParams.get('shopName')?.trim() || ''
   const sortByParam = (searchParams.get('sortBy') as SortBy) || 'createdAt'
   const orderByParam = (searchParams.get('orderBy') as OrderBy) || 'desc'
 
@@ -91,6 +97,7 @@ export default function HomePage() {
         `b=${selectedBrands.join(',')}`,
         `min=${minPriceParam}`,
         `max=${maxPriceParam}`,
+        `s=${createdByIdFilter ?? ''}`,
         `sb=${sortByParam}`,
         `ob=${orderByParam}`
       ].join('&'),
@@ -101,6 +108,7 @@ export default function HomePage() {
       selectedBrands,
       minPriceParam,
       maxPriceParam,
+      createdByIdFilter,
       sortByParam,
       orderByParam
     ]
@@ -208,6 +216,57 @@ export default function HomePage() {
     return map
   }, [brands, lang])
 
+  const { rootCategories, childrenByParentId, activeSubcategoryRows } = useMemo(() => {
+    const byId = new Map<number, Category>()
+    const childrenMap = new Map<number, Category[]>()
+    for (const cat of categories) {
+      byId.set(cat.id, cat)
+    }
+    const roots: Category[] = []
+    for (const cat of categories) {
+      if (cat.parentCategoryId && byId.has(cat.parentCategoryId) && cat.parentCategoryId !== cat.id) {
+        const list = childrenMap.get(cat.parentCategoryId)
+        if (list) list.push(cat)
+        else childrenMap.set(cat.parentCategoryId, [cat])
+      } else {
+        roots.push(cat)
+      }
+    }
+
+    const selectedSet = new Set(selectedCategories)
+    const hasSelectedInSubtree = (catId: number, visited = new Set<number>()): boolean => {
+      if (selectedSet.has(catId)) return true
+      if (visited.has(catId)) return false
+      visited.add(catId)
+      const kids = childrenMap.get(catId) ?? []
+      return kids.some((k) => hasSelectedInSubtree(k.id, visited))
+    }
+
+    const subRows: Array<{ parent: Category; children: Category[] }> = []
+    const seenParents = new Set<number>()
+    const queue = roots.filter((r) => hasSelectedInSubtree(r.id))
+    while (queue.length > 0) {
+      const current = queue.shift()!
+      if (seenParents.has(current.id)) continue
+      seenParents.add(current.id)
+      const kids = childrenMap.get(current.id) ?? []
+      if (kids.length > 0) {
+        subRows.push({ parent: current, children: kids })
+        for (const kid of kids) {
+          if (hasSelectedInSubtree(kid.id)) {
+            queue.push(kid)
+          }
+        }
+      }
+    }
+
+    return {
+      rootCategories: roots,
+      childrenByParentId: childrenMap,
+      activeSubcategoryRows: subRows
+    }
+  }, [categories, selectedCategories])
+
   const fetchProducts = useCallback(
     async (forceLoading = false) => {
       const reqId = ++productsRequestIdRef.current
@@ -250,6 +309,7 @@ export default function HomePage() {
           brandIds: selectedBrands.length > 0 ? selectedBrands : undefined,
           minPrice: Number.isFinite(minVal) && minVal > 0 ? minVal : undefined,
           maxPrice: Number.isFinite(maxVal) && maxVal > 0 ? maxVal : undefined,
+          createdById: createdByIdFilter ?? undefined,
           sortBy: sortByParam,
           orderBy: orderByParam
         })
@@ -285,6 +345,7 @@ export default function HomePage() {
       selectedBrands,
       minPriceParam,
       maxPriceParam,
+      createdByIdFilter,
       sortByParam,
       orderByParam,
       productsQueryKey,
@@ -374,7 +435,12 @@ export default function HomePage() {
   }
 
   const hasActiveFilters = Boolean(
-    nameFilter || selectedCategories.length > 0 || selectedBrands.length > 0 || minPriceParam || maxPriceParam
+    nameFilter ||
+      selectedCategories.length > 0 ||
+      selectedBrands.length > 0 ||
+      minPriceParam ||
+      maxPriceParam ||
+      createdByIdFilter
   )
 
   const filterSidebarContent = (
@@ -590,8 +656,11 @@ export default function HomePage() {
                 >
                   <span>{t('common.all')}</span>
                 </button>
-                {categories.map((cat) => {
-                  const active = selectedCategories.includes(cat.id)
+                {rootCategories.map((cat) => {
+                  const directActive = selectedCategories.includes(cat.id)
+                  const kids = childrenByParentId.get(cat.id) ?? []
+                  const childActive = kids.some((k) => selectedCategories.includes(k.id))
+                  const active = directActive || childActive
                   const catName = getLocalizedName(cat.name, cat.categoryTranslations, lang)
                   return (
                     <button
@@ -613,12 +682,60 @@ export default function HomePage() {
                         roundedClass="rounded-lg"
                       />
                       <span className="whitespace-nowrap">{catName}</span>
+                      {kids.length > 0 && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold text-stone-500">
+                          {kids.length}
+                          <ChevronRight className="h-3 w-3" />
+                        </span>
+                      )}
                     </button>
                   )
                 })}
               </>
             )}
           </div>
+          {activeSubcategoryRows.length > 0 && (
+            <div className="mt-3 space-y-2 border-t border-stone-100 pt-3">
+              {activeSubcategoryRows.map(({ parent, children }) => {
+                const parentName = getLocalizedName(parent.name, parent.categoryTranslations, lang)
+                return (
+                  <div key={parent.id} className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-stone-500">
+                      {t('home.subcategoriesOf', { name: parentName })}
+                    </span>
+                    {children.map((sub) => {
+                      const subActive = selectedCategories.includes(sub.id)
+                      const subName = getLocalizedName(sub.name, sub.categoryTranslations, lang)
+                      const subKids = childrenByParentId.get(sub.id) ?? []
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => toggleCategory(sub.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                            subActive
+                              ? 'border-orange-500 bg-orange-600 text-white shadow-xs'
+                              : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-orange-300 hover:bg-orange-50/50'
+                          }`}
+                        >
+                          <span>{subName}</span>
+                          {subKids.length > 0 && (
+                            <span
+                              className={`text-[10px] ${
+                                subActive ? 'text-orange-100' : 'text-stone-400'
+                              }`}
+                            >
+                              ({subKids.length})
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </section>
       )}
 
@@ -784,6 +901,27 @@ export default function HomePage() {
                       })
                     }
                     className="text-stone-400 hover:text-red-600"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {createdByIdFilter && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700 ring-1 ring-orange-200">
+                  <Store className="h-3 w-3" />
+                  {t('home.chipShop')}{' '}
+                  <strong>
+                    {shopNameParam || t('home.chipShopId', { id: createdByIdFilter })}
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateParams((n) => {
+                        n.delete('createdById')
+                        n.delete('shopName')
+                      })
+                    }
+                    className="text-orange-400 hover:text-orange-800"
                   >
                     <X className="h-3 w-3" />
                   </button>

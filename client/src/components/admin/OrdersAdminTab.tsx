@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ChevronDown, Loader2, PackageCheck, RefreshCw } from 'lucide-react'
+import { Link } from 'react-router'
+import { ChevronDown, Loader2, MessageCircle, PackageCheck, RefreshCw } from 'lucide-react'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import {
   formatCurrency,
@@ -12,7 +14,13 @@ import {
 import http from '../../lib/http'
 import { useI18n } from '../../lib/i18n'
 import { MANAGE_ORDERS_PATH } from '../../lib/orderManagement'
-import type { ManageOrderDetail, OrderStatus, OrderSummary, PaginatedRes } from '../../types/api'
+import type {
+  AdminUser,
+  ManageOrderDetail,
+  OrderStatus,
+  OrderSummary,
+  PaginatedRes
+} from '../../types/api'
 import Pagination from '../Pagination'
 
 interface OrdersAdminTabProps {
@@ -28,6 +36,7 @@ interface OrderDetailsProps {
 }
 
 function OrderDetails({ orderId, saving, canUpdate, onUpdate }: OrderDetailsProps) {
+  const { user } = useAuth()
   const { lang, t } = useI18n()
   const [order, setOrder] = useState<ManageOrderDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -79,12 +88,26 @@ function OrderDetails({ orderId, saving, canUpdate, onUpdate }: OrderDetailsProp
         <>
           <div className="grid gap-y-4 sm:grid-cols-[1fr_2fr] sm:gap-x-6">
             <div className="min-w-0 space-y-1 rounded-xl bg-stone-50 p-4 text-sm text-stone-700">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-stone-500">
-                {t('orders.receiverInfo')}
-              </h3>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">
+                  {t('orders.receiverInfo')}
+                </h3>
+                {user?.id !== order.userId && (
+                  <Link
+                    to={`/chat?to=${order.userId}&name=${encodeURIComponent(order.receiver.name)}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white px-2 py-1 text-[11px] font-semibold text-orange-700 transition hover:bg-orange-50"
+                  >
+                    <MessageCircle className="h-3 w-3" />
+                    {t('adminOrders.chatBuyer')}
+                  </Link>
+                )}
+              </div>
               <p className="font-semibold text-stone-900">{order.receiver.name}</p>
               <p>{order.receiver.phone}</p>
               <p className="wrap-break-word">{order.receiver.address}</p>
+              <p className="pt-1 text-xs text-stone-400">
+                {t('adminOrders.buyer', { id: order.userId })}
+              </p>
             </div>
             <ul className="divide-y divide-stone-100 text-sm" aria-label={t('common.products')}>
               {order.items.map((item) => (
@@ -142,9 +165,14 @@ function OrderDetails({ orderId, saving, canUpdate, onUpdate }: OrderDetailsProp
 }
 
 export default function OrdersAdminTab({ canViewDetail, canUpdate }: OrdersAdminTabProps) {
+  const { user } = useAuth()
   const { lang, t } = useI18n()
   const toast = useToast()
+  const isAdmin = user?.role.name === 'ADMIN'
   const [status, setStatus] = useState<OrderStatus | 'ALL'>('ALL')
+  const [shopIdFilter, setShopIdFilter] = useState('')
+  const [shops, setShops] = useState<AdminUser[]>([])
+  const [shopsComplete, setShopsComplete] = useState(false)
   const [page, setPage] = useState(1)
   const [result, setResult] = useState<PaginatedRes<OrderSummary> | null>(null)
   const [loading, setLoading] = useState(true)
@@ -154,13 +182,45 @@ export default function OrdersAdminTab({ canViewDetail, canUpdate }: OrdersAdmin
   const [saving, setSaving] = useState(false)
   const saveInProgress = useRef(false)
 
+  const canReadUsers = Boolean(
+    user &&
+      (isAdmin || user.role.permissions.some((p) => p.method === 'GET' && p.path === '/users'))
+  )
+
+  useEffect(() => {
+    if (!isAdmin || !canReadUsers) return
+    let active = true
+    http
+      .get<PaginatedRes<AdminUser>>('/users', { params: { page: 1, limit: 100 } })
+      .then((res) => {
+        if (!active) return
+        setShops(res.data.data)
+        setShopsComplete(res.data.totalItems <= 100)
+      })
+      .catch(() => {
+        if (active) setShopsComplete(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [isAdmin, canReadUsers])
+
+  const parsedShopId = Number(shopIdFilter.trim())
+  const validShopId =
+    isAdmin && Number.isInteger(parsedShopId) && parsedShopId > 0 ? parsedShopId : undefined
+
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
     setError(null)
     http.get<PaginatedRes<OrderSummary>>(MANAGE_ORDERS_PATH, {
       signal: controller.signal,
-      params: { page, limit: 10, status: status === 'ALL' ? undefined : status }
+      params: {
+        page,
+        limit: 10,
+        status: status === 'ALL' ? undefined : status,
+        shopId: validShopId
+      }
     }).then(({ data }) => {
       if (controller.signal.aborted) return
       const lastPage = Math.max(1, data.totalPages)
@@ -176,7 +236,7 @@ export default function OrdersAdminTab({ canViewDetail, canUpdate }: OrdersAdmin
       setLoading(false)
     })
     return () => controller.abort()
-  }, [page, status, revision, lang, t])
+  }, [page, status, validShopId, revision, lang, t])
 
   const refresh = () => {
     setLoading(true)
@@ -215,6 +275,46 @@ export default function OrdersAdminTab({ canViewDetail, canUpdate }: OrdersAdmin
           )}
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          {isAdmin && (
+            <label className="space-y-1 text-xs font-semibold text-stone-700">
+              <span className="block">{t('adminOrders.filterShop')}</span>
+              {shops.length > 0 && shopsComplete ? (
+                <select
+                  value={shopIdFilter}
+                  onChange={(event) => {
+                    setLoading(true)
+                    setShopIdFilter(event.target.value)
+                    setPage(1)
+                    setOpenOrderId(null)
+                  }}
+                  disabled={saving}
+                  className="h-9 max-w-48 rounded-lg border border-stone-200 bg-white px-3 text-sm"
+                >
+                  <option value="">{t('adminOrders.allShops')}</option>
+                  {shops.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      #{s.id} · {s.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="number"
+                  min={1}
+                  value={shopIdFilter}
+                  onChange={(event) => {
+                    setLoading(true)
+                    setShopIdFilter(event.target.value)
+                    setPage(1)
+                    setOpenOrderId(null)
+                  }}
+                  disabled={saving}
+                  placeholder={t('adminOrders.shopIdPlaceholder')}
+                  className="h-9 w-28 rounded-lg border border-stone-200 bg-white px-3 text-sm"
+                />
+              )}
+            </label>
+          )}
           <label className="space-y-1 text-xs font-semibold text-stone-700">
             <span className="block">{t('adminOrders.filterStatus')}</span>
             <select

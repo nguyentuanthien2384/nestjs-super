@@ -18,7 +18,7 @@ interface StoredProductsEntry {
 }
 
 const CACHE_TTL_MS = 5 * 60 * 1000
-const META_STORAGE_PREFIX = 'nopiko_catalog_meta_v1:'
+const META_STORAGE_PREFIX = 'nopiko_catalog_meta_v2:'
 const PRODUCTS_STORAGE_PREFIX = 'nopiko_catalog_products_v1:'
 
 const metaMemoryCache = new Map<LangCode, CacheEntry<CatalogMeta>>()
@@ -72,8 +72,8 @@ export function fetchCatalogMeta(lang: LangCode): Promise<CatalogMeta> {
   if (existing) return existing
 
   const promise = Promise.all([
-    http.get<GetCategoriesRes>('/categories'),
-    http.get<PaginatedRes<Brand>>('/brands', { params: { page: 1, limit: 50 } })
+    http.get<GetCategoriesRes>('/categories', { params: { all: true } }),
+    http.get<PaginatedRes<Brand>>('/brands', { params: { page: 1, limit: 100 } })
   ])
     .then(([catRes, brandRes]) => {
       const data: CatalogMeta = {
@@ -151,4 +151,17 @@ export function fetchProductsDeduped(
 
   productsInFlight.set(fullKey, promise)
   return promise
+}
+
+export function invalidateCatalogCache() {
+  metaMemoryCache.clear()
+  productsMemoryCache.clear()
+  try {
+    for (const l of ['vi', 'en'] as const) {
+      sessionStorage.removeItem(`${META_STORAGE_PREFIX}${l}`)
+      sessionStorage.removeItem(`${PRODUCTS_STORAGE_PREFIX}${l}`)
+    }
+  } catch {
+    // Ignore storage access errors
+  }
 }

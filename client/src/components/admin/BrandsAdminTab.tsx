@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { CheckCircle2, Loader2, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
+import { CheckCircle2, Globe, Loader2, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
+import ImageUploadButton from '../ImageUploadButton'
 import Pagination from '../Pagination'
 import ProductImage from '../ProductImage'
+import TranslationsModal from './TranslationsModal'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
+import { invalidateCatalogCache } from '../../lib/catalogCache'
 import { getApiErrorMessage } from '../../lib/format'
 import http from '../../lib/http'
+import { useI18n } from '../../lib/i18n'
 import type { Brand, PaginatedRes } from '../../types/api'
 
 export default function BrandsAdminTab() {
+  const { user } = useAuth()
+  const { t } = useI18n()
   const toast = useToast()
+
+  const canManageTranslations = Boolean(
+    user &&
+      (user.role.name === 'ADMIN' ||
+        user.role.permissions.some((p) => p.path.startsWith('/brand-translations')))
+  )
 
   const [brands, setBrands] = useState<Brand[]>([])
   const [page, setPage] = useState(1)
@@ -22,6 +35,7 @@ export default function BrandsAdminTab() {
   const [logo, setLogo] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const [translationTarget, setTranslationTarget] = useState<Brand | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Brand | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -29,7 +43,7 @@ export default function BrandsAdminTab() {
     setIsLoading(true)
     try {
       const res = await http.get<PaginatedRes<Brand>>('/brands', {
-        params: { page, limit: 10 }
+        params: { page, limit: 10, lang: 'all' }
       })
       setBrands(res.data.data)
       setTotalItems(res.data.totalItems)
@@ -76,6 +90,7 @@ export default function BrandsAdminTab() {
         await http.post('/brands', { name: cleanName, logo: cleanLogo })
         toast.success('Đã tạo thương hiệu mới.')
       }
+      invalidateCatalogCache()
       setModalOpen(false)
       await fetchBrands()
     } catch (err) {
@@ -91,6 +106,7 @@ export default function BrandsAdminTab() {
     try {
       await http.delete(`/brands/${deleteTarget.id}`)
       toast.success(`Đã xóa thương hiệu "${deleteTarget.name}" (#${deleteTarget.id}).`)
+      invalidateCatalogCache()
       setDeleteTarget(null)
       if (brands.length === 1 && page > 1) {
         setPage((p) => p - 1)
@@ -138,6 +154,7 @@ export default function BrandsAdminTab() {
                   <th className="px-4 py-3">ID</th>
                   <th className="px-4 py-3">Logo</th>
                   <th className="px-4 py-3">Tên thương hiệu</th>
+                  <th className="px-4 py-3">Bản dịch</th>
                   <th className="px-4 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
@@ -156,7 +173,33 @@ export default function BrandsAdminTab() {
                     </td>
                     <td className="px-4 py-3 font-semibold text-stone-900">{brand.name}</td>
                     <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {brand.brandTranslations && brand.brandTranslations.length > 0 ? (
+                          brand.brandTranslations.map((tr) => (
+                            <span
+                              key={tr.id}
+                              className="inline-flex rounded-md bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-stone-700"
+                            >
+                              {tr.languageId}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs text-stone-400">—</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        {canManageTranslations && (
+                          <button
+                            type="button"
+                            onClick={() => setTranslationTarget(brand)}
+                            title={t('translations.buttonTitle')}
+                            className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600"
+                          >
+                            <Globe className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEdit(brand)}
@@ -216,15 +259,23 @@ export default function BrandsAdminTab() {
                 <label className="mb-1 block text-xs font-semibold text-stone-600">
                   URL Logo *
                 </label>
-                <input
-                  type="url"
-                  required
-                  maxLength={1000}
-                  value={logo}
-                  onChange={(e) => setLogo(e.target.value)}
-                  placeholder="https://example.com/logo.png"
-                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    required
+                    maxLength={1000}
+                    value={logo}
+                    onChange={(e) => setLogo(e.target.value)}
+                    placeholder="https://example.com/logo.png"
+                    className="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                  />
+                  <ImageUploadButton
+                    compact
+                    onUploaded={([url]) => {
+                      if (url) setLogo(url)
+                    }}
+                  />
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -250,6 +301,16 @@ export default function BrandsAdminTab() {
             </form>
           </div>
         </div>
+      )}
+
+      {translationTarget && (
+        <TranslationsModal
+          entityType="brand"
+          entityId={translationTarget.id}
+          entityName={translationTarget.name}
+          onClose={() => setTranslationTarget(null)}
+          onChanged={() => void fetchBrands()}
+        />
       )}
 
       {deleteTarget && (

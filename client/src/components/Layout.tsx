@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageCircle,
   PackageCheck,
   Search,
   ShoppingBag,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
+import { useRealtime } from '../contexts/RealtimeContext'
 import { useToast } from '../contexts/ToastContext'
 import { getInitials, getValidImageUrl } from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -26,6 +28,7 @@ export default function Layout() {
   const { user, isAuthenticated, logout } = useAuth()
   const { lang, setLang, t } = useI18n()
   const { totalQuantity } = useCart()
+  const { totalUnread } = useRealtime()
   const toast = useToast()
   const navigate = useNavigate()
   const location = useLocation()
@@ -90,7 +93,7 @@ export default function Layout() {
         user.role.name === 'SELLER' ||
         getOrderManagementAccess(user.role.permissions).list ||
         user.role.permissions.some((p) =>
-          ['/manage-product', '/brands', '/categories', '/users', '/roles', '/permissions', '/languages'].some((prefix) =>
+          ['/manage-product', '/brands', '/categories', '/users', '/roles', '/permissions', '/languages', '/brand-translations', '/category-translations', '/product-translations'].some((prefix) =>
             p.path.startsWith(prefix)
           )
         ))
@@ -211,6 +214,22 @@ export default function Layout() {
               </span>
             </button>
 
+            {/* Chat link */}
+            {isAuthenticated && (
+              <Link
+                to="/chat"
+                aria-label={t('nav.chat')}
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-700 transition hover:border-orange-300 hover:bg-orange-50/60 hover:text-orange-600"
+              >
+                <MessageCircle className="h-4.5 w-4.5" />
+                {totalUnread > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
+                    {totalUnread > 99 ? '99+' : totalUnread}
+                  </span>
+                )}
+              </Link>
+            )}
+
             {/* Cart link */}
             <Link
               to="/cart"
@@ -276,6 +295,20 @@ export default function Layout() {
                       >
                         <PackageCheck className="h-4 w-4 text-stone-400" />
                         {t('nav.myOrders')}
+                      </Link>
+                      <Link
+                        to="/chat"
+                        className="flex items-center justify-between px-4 py-2 text-sm text-stone-700 transition hover:bg-stone-50 hover:text-orange-600"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <MessageCircle className="h-4 w-4 text-stone-400" />
+                          {t('nav.chat')}
+                        </span>
+                        {totalUnread > 0 && (
+                          <span className="rounded-full bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">
+                            {totalUnread > 99 ? '99+' : totalUnread}
+                          </span>
+                        )}
                       </Link>
                       <Link
                         to="/upload"
@@ -363,9 +396,14 @@ export default function Layout() {
                 {t('nav.orders')}
               </NavLink>
               {isAuthenticated && (
-                <NavLink to="/upload" className={navLinkClass}>
-                  {t('nav.upload')}
-                </NavLink>
+                <>
+                  <NavLink to="/chat" className={navLinkClass}>
+                    {t('nav.chat')} {totalUnread > 0 ? `(${totalUnread})` : ''}
+                  </NavLink>
+                  <NavLink to="/upload" className={navLinkClass}>
+                    {t('nav.upload')}
+                  </NavLink>
+                </>
               )}
               {canManage && (
                 <NavLink to="/admin" className={navLinkClass}>

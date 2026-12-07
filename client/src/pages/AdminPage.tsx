@@ -67,7 +67,24 @@ export default function AdminPage() {
     return ALL_TABS.filter((tab) => {
       if (tab.key === 'orders') return orderAccess.list
       if (user.role.name === 'ADMIN') return true
-      if (tab.key === 'products' && user.role.name === 'SELLER') return true
+      if (tab.key === 'products') {
+        return (
+          user.role.name === 'SELLER' ||
+          user.role.permissions.some(
+            (p) => p.path.startsWith('/manage-product') || p.path.startsWith('/product-translations')
+          )
+        )
+      }
+      if (tab.key === 'brands') {
+        return user.role.permissions.some(
+          (p) => p.path.startsWith('/brands') || p.path.startsWith('/brand-translations')
+        )
+      }
+      if (tab.key === 'categories') {
+        return user.role.permissions.some(
+          (p) => p.path.startsWith('/categories') || p.path.startsWith('/category-translations')
+        )
+      }
       return user.role.permissions.some((p) => p.path.startsWith(tab.pathPrefix))
     })
   }, [user, orderAccess.list])

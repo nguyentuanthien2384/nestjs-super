@@ -13,6 +13,7 @@ import {
   ShieldOff,
   User
 } from 'lucide-react'
+import ImageUploadButton from '../components/ImageUploadButton'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { formatDate, getApiErrorMessage, getInitials, getValidImageUrl } from '../lib/format'
@@ -358,13 +359,19 @@ export default function ProfilePage() {
               <label className="mb-1.5 block text-xs font-semibold text-stone-600">
                 {t('profile.avatarUrlLabel')}
               </label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="url"
                   value={avatar}
                   onChange={(e) => setAvatar(e.target.value)}
                   placeholder="https://example.com/avatar.jpg"
-                  className="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
+                  className="h-10 min-w-48 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
+                />
+                <ImageUploadButton
+                  compact
+                  onUploaded={([url]) => {
+                    if (url) setAvatar(url)
+                  }}
                 />
                 {previewAvatar && !avatarPreviewError && (
                   <img

@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router'
-import axios from 'axios'
 import {
   CheckCircle2,
   CloudUpload,
@@ -10,14 +9,20 @@ import {
   Loader2,
   Lock,
   Trash2,
-  Upload
+  Upload,
+  X
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { getApiErrorMessage } from '../lib/format'
 import { useI18n } from '../lib/i18n'
-import http from '../lib/http'
-import type { DirectUploadRes, PresignedUploadRes } from '../types/api'
+import {
+  formatFileSize,
+  MAX_DIRECT_UPLOAD_FILES,
+  uploadDirectImages,
+  uploadPresignedImage,
+  validateImageFile
+} from '../lib/mediaUpload'
 
 type UploadMode = 'presigned' | 'direct'
 
@@ -30,13 +35,10 @@ interface UploadedRecord {
   uploadedAt: string
 }
 
-const MAX_BYTES = 1 * 1024 * 1024 // 1MB matches backend validation
-const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+interface FileWithPreview {
+  id: string
+  file: File
+  previewUrl: string
 }
 
 export default function UploadPage() {
@@ -46,46 +48,99 @@ export default function UploadPage() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const [mode, setMode] = useState<UploadMode>('presigned')
-  const [file, setFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [selectedFiles, setSelectedFiles] = useState<FileWithPreview[]>([])
   const [isDragging, setIsDragging] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
+  const [progressText, setProgressText] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [latest, setLatest] = useState<UploadedRecord | null>(null)
+  const [latestBatch, setLatestBatch] = useState<UploadedRecord[]>([])
   const [history, setHistory] = useState<UploadedRecord[]>([])
 
+  const selectedFilesRef = useRef<FileWithPreview[]>([])
   useEffect(() => {
-    if (!file) {
-      setPreviewUrl(null)
-      return
-    }
-    const objectUrl = URL.createObjectURL(file)
-    setPreviewUrl(objectUrl)
-    return () => URL.revokeObjectURL(objectUrl)
-  }, [file])
+    selectedFilesRef.current = selectedFiles
+  }, [selectedFiles])
 
-  const pickFile = (candidate: File | undefined | null) => {
+  useEffect(() => {
+    return () => {
+      for (const item of selectedFilesRef.current) {
+        URL.revokeObjectURL(item.previewUrl)
+      }
+    }
+  }, [])
+
+  const totalSelectedSize = useMemo(
+    () => selectedFiles.reduce((sum, item) => sum + item.file.size, 0),
+    [selectedFiles]
+  )
+
+  const addFiles = (candidates: File[]) => {
     setError(null)
-    if (!candidate) return
-    if (!ACCEPTED_TYPES.includes(candidate.type)) {
-      setError(t('upload.invalidType'))
-      return
+    if (candidates.length === 0) return
+
+    const valid: File[] = []
+    let skipped = 0
+    for (const file of candidates) {
+      const reason = validateImageFile(file)
+      if (reason) {
+        skipped++
+      } else {
+        valid.push(file)
+      }
     }
-    if (candidate.size > MAX_BYTES) {
-      setError(t('upload.fileTooLarge', { size: formatSize(candidate.size) }))
-      return
+
+    if (skipped > 0) {
+      const msg = t('upload.skippedInvalid', { count: skipped })
+      setError(msg)
+      toast.warning(msg)
     }
-    setFile(candidate)
+
+    if (valid.length === 0) return
+
+    setSelectedFiles((prev) => {
+      const remaining = MAX_DIRECT_UPLOAD_FILES - prev.length
+      if (remaining <= 0) {
+        toast.warning(t('upload.maxFilesExceeded', { max: MAX_DIRECT_UPLOAD_FILES }))
+        return prev
+      }
+      const slice = valid.slice(0, remaining)
+      if (valid.length > remaining) {
+        toast.warning(t('upload.maxFilesExceeded', { max: MAX_DIRECT_UPLOAD_FILES }))
+      }
+      const nextEntries: FileWithPreview[] = slice.map((file, idx) => ({
+        id: `${Date.now()}-${idx}-${file.name}-${file.size}`,
+        file,
+        previewUrl: URL.createObjectURL(file)
+      }))
+      return [...prev, ...nextEntries]
+    })
+  }
+
+  const removeFile = (id: string) => {
+    setSelectedFiles((prev) => {
+      const target = prev.find((f) => f.id === id)
+      if (target) URL.revokeObjectURL(target.previewUrl)
+      return prev.filter((f) => f.id !== id)
+    })
+  }
+
+  const clearAllSelected = () => {
+    for (const item of selectedFiles) {
+      URL.revokeObjectURL(item.previewUrl)
+    }
+    setSelectedFiles([])
+    setError(null)
+    if (inputRef.current) inputRef.current.value = ''
   }
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setIsDragging(false)
-    pickFile(e.dataTransfer.files?.[0])
+    addFiles(Array.from(e.dataTransfer.files ?? []))
   }
 
   const handleUpload = async () => {
-    if (!file) {
+    if (selectedFiles.length === 0) {
       toast.warning(t('upload.pickFileFirst'))
       return
     }
@@ -96,50 +151,72 @@ export default function UploadPage() {
 
     setIsUploading(true)
     setError(null)
+    setProgressText(null)
+    const locale = lang === 'en' ? 'en-US' : 'vi-VN'
+
     try {
-      let record: UploadedRecord
-      const locale = lang === 'en' ? 'en-US' : 'vi-VN'
-      if (mode === 'presigned') {
-        const res = await http.post<PresignedUploadRes>('/media/images/upload/presigned-url', {
-          filename: file.name,
-          filesize: file.size
+      const files = selectedFiles.map((item) => item.file)
+      const records: UploadedRecord[] = []
+
+      if (mode === 'direct') {
+        const uploaded = await uploadDirectImages(files)
+        uploaded.forEach((item, idx) => {
+          if (!item.url) return
+          records.push({
+            id: Date.now() + idx,
+            filename: item.filename,
+            mode: 'direct',
+            url: item.url,
+            uploadedAt: new Date().toLocaleTimeString(locale)
+          })
         })
-        await axios.put(res.data.presignedUrl, file, {
-          headers: { 'Content-Type': file.type }
-        })
-        record = {
-          id: Date.now(),
-          filename: file.name,
-          mode: 'presigned',
-          url: res.data.url,
-          presignedUrl: res.data.presignedUrl,
-          uploadedAt: new Date().toLocaleTimeString(locale)
-        }
       } else {
-        const formData = new FormData()
-        formData.append('files', file)
-        const res = await http.post<DirectUploadRes>('/media/images/upload', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        })
-        const uploadedUrl = res.data.data[0]?.url ?? ''
-        record = {
-          id: Date.now(),
-          filename: file.name,
-          mode: 'direct',
-          url: uploadedUrl,
-          uploadedAt: new Date().toLocaleTimeString(locale)
+        let failedCount = 0
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i]
+          setProgressText(`${i + 1}/${files.length}`)
+          try {
+            const uploaded = await uploadPresignedImage(file)
+            records.push({
+              id: Date.now() + i,
+              filename: uploaded.filename,
+              mode: 'presigned',
+              url: uploaded.url,
+              presignedUrl: uploaded.presignedUrl,
+              uploadedAt: new Date().toLocaleTimeString(locale)
+            })
+          } catch {
+            failedCount++
+          }
+        }
+        if (failedCount > 0) {
+          const partialMsg = t('upload.partialError', {
+            ok: records.length,
+            total: files.length,
+            failed: failedCount
+          })
+          setError(partialMsg)
+          if (records.length === 0) {
+            toast.error(partialMsg)
+            return
+          }
+          toast.warning(partialMsg)
         }
       }
 
-      setLatest(record)
-      setHistory((prev) => [record, ...prev])
-      toast.success(t('upload.success'))
+      if (records.length > 0) {
+        setLatestBatch(records)
+        setHistory((prev) => [...records, ...prev])
+        toast.success(t('upload.success'))
+        clearAllSelected()
+      }
     } catch (err) {
       const msg = getApiErrorMessage(err, t('upload.failed'), lang)
       setError(msg)
       toast.error(msg)
     } finally {
       setIsUploading(false)
+      setProgressText(null)
     }
   }
 
@@ -147,6 +224,17 @@ export default function UploadPage() {
     try {
       await navigator.clipboard.writeText(value)
       toast.success(t('common.copiedLabel', { label }))
+    } catch {
+      toast.error(t('common.copyFailed'))
+    }
+  }
+
+  const copyAllLatestUrls = async () => {
+    if (latestBatch.length === 0) return
+    const text = latestBatch.map((item) => item.url).join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(t('upload.copiedAllUrls', { count: latestBatch.length }))
     } catch {
       toast.error(t('common.copyFailed'))
     }
@@ -227,7 +315,7 @@ export default function UploadPage() {
           onDragLeave={() => setIsDragging(false)}
           onDrop={onDrop}
           onClick={() => inputRef.current?.click()}
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
+          className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-9 text-center transition ${
             isDragging
               ? 'border-orange-500 bg-orange-50/70'
               : 'border-stone-300 bg-stone-50/60 hover:border-orange-400 hover:bg-orange-50/30'
@@ -236,39 +324,70 @@ export default function UploadPage() {
           <input
             ref={inputRef}
             type="file"
+            multiple
             accept="image/jpeg,image/png,image/webp"
-            onChange={(e) => pickFile(e.target.files?.[0])}
+            onChange={(e) => {
+              addFiles(Array.from(e.target.files ?? []))
+              if (inputRef.current) inputRef.current.value = ''
+            }}
             className="hidden"
           />
 
-          {previewUrl && file ? (
-            <div className="flex flex-col items-center gap-3">
-              <img
-                src={previewUrl}
-                alt={file.name}
-                className="h-44 max-w-full rounded-2xl object-contain shadow-sm ring-1 ring-stone-200"
-              />
-              <div className="text-xs text-stone-600">
-                <span className="font-semibold text-stone-900">{file.name}</span> ·{' '}
-                {formatSize(file.size)}
-              </div>
-              <span className="text-[11px] font-medium text-orange-600">
-                {t('upload.dropChange')}
-              </span>
-            </div>
-          ) : (
-            <>
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-orange-600 shadow-xs ring-1 ring-stone-200">
-                <ImageIcon className="h-7 w-7" />
-              </div>
-              <p className="mt-4 text-sm font-semibold text-stone-800">
-                {t('upload.dropTitle')}{' '}
-                <span className="text-orange-600">{t('upload.dropPick')}</span>
-              </p>
-              <p className="mt-1 text-xs text-stone-400">{t('upload.dropHint')}</p>
-            </>
-          )}
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-orange-600 shadow-xs ring-1 ring-stone-200">
+            <ImageIcon className="h-7 w-7" />
+          </div>
+          <p className="mt-4 text-sm font-semibold text-stone-800">
+            {t('upload.dropTitle')}{' '}
+            <span className="text-orange-600">{t('upload.dropPick')}</span>
+          </p>
+          <p className="mt-1 text-xs text-stone-400">
+            {t('upload.multiHint', { max: MAX_DIRECT_UPLOAD_FILES })}
+          </p>
         </div>
+
+        {/* Selected Files Preview Grid */}
+        {selectedFiles.length > 0 && (
+          <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-stone-50/60 p-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-stone-700">
+                {t('upload.selectedCount', {
+                  count: selectedFiles.length,
+                  size: formatFileSize(totalSelectedSize)
+                })}
+              </span>
+              <span className="text-stone-400">{t('upload.dropChange')}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {selectedFiles.map((item) => (
+                <div
+                  key={item.id}
+                  className="group relative overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5"
+                >
+                  <img
+                    src={item.previewUrl}
+                    alt={item.file.name}
+                    className="aspect-square w-full rounded-lg object-cover"
+                  />
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={() => removeFile(item.id)}
+                    aria-label={t('common.delete')}
+                    className="absolute right-2.5 top-2.5 rounded-full bg-black/65 p-1 text-white opacity-90 transition hover:bg-red-600"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                  <p className="mt-1 truncate px-1 text-[11px] font-medium text-stone-700">
+                    {item.file.name}
+                  </p>
+                  <p className="px-1 text-[10px] text-stone-400">
+                    {formatFileSize(item.file.size)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -279,7 +398,7 @@ export default function UploadPage() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            disabled={!file || isUploading || !isAuthenticated}
+            disabled={selectedFiles.length === 0 || isUploading || !isAuthenticated}
             onClick={() => void handleUpload()}
             className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:opacity-50"
           >
@@ -287,24 +406,23 @@ export default function UploadPage() {
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {t('upload.uploading')}
+                {progressText ? ` (${progressText})` : ''}
               </>
             ) : (
               <>
                 <Upload className="h-4 w-4" />
-                {t('upload.uploadBtn')}
+                {selectedFiles.length > 1
+                  ? t('upload.uploadManyBtn', { count: selectedFiles.length })
+                  : t('upload.uploadBtn')}
               </>
             )}
           </button>
 
-          {file && (
+          {selectedFiles.length > 0 && (
             <button
               type="button"
               disabled={isUploading}
-              onClick={() => {
-                setFile(null)
-                setError(null)
-                if (inputRef.current) inputRef.current.value = ''
-              }}
+              onClick={clearAllSelected}
               className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-4 text-sm font-semibold text-stone-600 hover:bg-stone-50"
             >
               <Trash2 className="h-4 w-4" />
@@ -314,63 +432,84 @@ export default function UploadPage() {
         </div>
 
         {/* Latest upload result */}
-        {latest && (
+        {latestBatch.length > 0 && (
           <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-emerald-800">
-              <CheckCircle2 className="h-4.5 w-4.5" />
-              {t('upload.latestResult', { filename: latest.filename })}
-            </div>
-            <div>
-              <span className="text-xs font-medium text-stone-600">Public URL:</span>
-              <div className="mt-1 flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={latest.url}
-                  className="h-9 flex-1 rounded-lg bg-white px-3 font-mono text-xs text-stone-800 ring-1 ring-emerald-200"
-                />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-emerald-800">
+                <CheckCircle2 className="h-4.5 w-4.5" />
+                {latestBatch.length === 1
+                  ? t('upload.latestResult', { filename: latestBatch[0].filename })
+                  : t('upload.latestManyResult', { count: latestBatch.length })}
+              </div>
+              {latestBatch.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => void copyText(latest.url, 'URL')}
-                  className="inline-flex h-9 items-center gap-1 rounded-lg bg-white px-3 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
+                  onClick={() => void copyAllLatestUrls()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-50"
                 >
                   <Copy className="h-3.5 w-3.5" />
-                  Copy
+                  {t('upload.copyAllUrls')}
                 </button>
-                <a
-                  href={latest.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white text-stone-600 ring-1 ring-stone-200 hover:text-orange-600"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
+              )}
             </div>
 
-            {latest.presignedUrl && (
-              <div>
-                <span className="text-xs font-medium text-stone-600">
-                  {t('upload.tempPresigned')}
-                </span>
-                <div className="mt-1 flex items-center gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={latest.presignedUrl}
-                    className="h-9 flex-1 rounded-lg bg-white px-3 font-mono text-[11px] text-stone-600 ring-1 ring-emerald-200"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void copyText(latest.presignedUrl!, 'Presigned URL')}
-                    className="inline-flex h-9 items-center gap-1 rounded-lg bg-white px-3 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy
-                  </button>
+            <div className="space-y-2.5">
+              {latestBatch.map((record) => (
+                <div key={record.id} className="space-y-1.5 rounded-xl bg-white/80 p-3 ring-1 ring-emerald-100">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="truncate font-semibold text-stone-800">{record.filename}</span>
+                    <span className="text-[10px] font-medium text-stone-400">{record.uploadedAt}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={record.url}
+                      className="h-9 flex-1 rounded-lg bg-white px-3 font-mono text-xs text-stone-800 ring-1 ring-emerald-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void copyText(record.url, 'URL')}
+                      className="inline-flex h-9 items-center gap-1 rounded-lg bg-white px-3 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {t('common.copy')}
+                    </button>
+                    <a
+                      href={record.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white text-stone-600 ring-1 ring-stone-200 hover:text-orange-600"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                  {record.presignedUrl && (
+                    <div className="pt-1">
+                      <span className="text-[11px] font-medium text-stone-500">
+                        {t('upload.tempPresigned')}
+                      </span>
+                      <div className="mt-1 flex items-center gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={record.presignedUrl}
+                          className="h-8 flex-1 rounded-lg bg-white px-3 font-mono text-[11px] text-stone-600 ring-1 ring-emerald-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void copyText(record.presignedUrl!, 'Presigned URL')}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-white px-2.5 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {t('common.copy')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+              ))}
+            </div>
           </div>
         )}
       </section>

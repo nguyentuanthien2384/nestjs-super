@@ -3,6 +3,7 @@ import type { AuthTokensRes } from '../types/api'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000'
 export const AUTH_LOGOUT_EVENT = 'auth:logout'
+export const AUTH_TOKEN_REFRESHED_EVENT = 'auth:token-refreshed'
 
 const SKIP_REFRESH_PATHS = [
   '/auth/login',
@@ -70,6 +71,7 @@ async function requestTokenRefresh(): Promise<AuthTokensRes> {
   const { accessToken, refreshToken: nextRefreshToken } = response.data
   localStorage.setItem('accessToken', accessToken)
   localStorage.setItem('refreshToken', nextRefreshToken)
+  window.dispatchEvent(new CustomEvent(AUTH_TOKEN_REFRESHED_EVENT))
   return response.data
 }
 

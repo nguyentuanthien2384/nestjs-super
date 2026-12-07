@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { CheckCircle2, FolderTree, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CheckCircle2, FolderTree, Globe, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import ImageUploadButton from '../ImageUploadButton'
 import ProductImage from '../ProductImage'
+import TranslationsModal from './TranslationsModal'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
+import { invalidateCatalogCache } from '../../lib/catalogCache'
 import { getApiErrorMessage } from '../../lib/format'
 import http from '../../lib/http'
+import { useI18n } from '../../lib/i18n'
 import type { Category, GetCategoriesRes } from '../../types/api'
 
 export default function CategoriesAdminTab() {
+  const { user } = useAuth()
+  const { t } = useI18n()
   const toast = useToast()
+
+  const canManageTranslations = Boolean(
+    user &&
+      (user.role.name === 'ADMIN' ||
+        user.role.permissions.some((p) => p.path.startsWith('/category-translations')))
+  )
 
   const [categories, setCategories] = useState<Category[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -19,6 +32,7 @@ export default function CategoriesAdminTab() {
   const [parentId, setParentId] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const [translationTarget, setTranslationTarget] = useState<Category | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -26,7 +40,7 @@ export default function CategoriesAdminTab() {
     setIsLoading(true)
     try {
       const res = await http.get<GetCategoriesRes>('/categories', {
-        params: { all: true }
+        params: { all: true, lang: 'all' }
       })
       setCategories(res.data.data)
     } catch (err) {
@@ -82,6 +96,7 @@ export default function CategoriesAdminTab() {
         await http.post('/categories', payload)
         toast.success('Đã tạo danh mục mới.')
       }
+      invalidateCatalogCache()
       setModalOpen(false)
       await fetchCategories()
     } catch (err) {
@@ -97,6 +112,7 @@ export default function CategoriesAdminTab() {
     try {
       await http.delete(`/categories/${deleteTarget.id}`)
       toast.success(`Đã xóa danh mục "${deleteTarget.name}".`)
+      invalidateCatalogCache()
       setDeleteTarget(null)
       await fetchCategories()
     } catch (err) {
@@ -141,6 +157,7 @@ export default function CategoriesAdminTab() {
                   <th className="px-4 py-3">Hình ảnh</th>
                   <th className="px-4 py-3">Tên danh mục</th>
                   <th className="px-4 py-3">Danh mục cha</th>
+                  <th className="px-4 py-3">Bản dịch</th>
                   <th className="px-4 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
@@ -164,7 +181,33 @@ export default function CategoriesAdminTab() {
                         : '—'}
                     </td>
                     <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {cat.categoryTranslations && cat.categoryTranslations.length > 0 ? (
+                          cat.categoryTranslations.map((tr) => (
+                            <span
+                              key={tr.id}
+                              className="inline-flex rounded-md bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-stone-700"
+                            >
+                              {tr.languageId}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs text-stone-400">—</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        {canManageTranslations && (
+                          <button
+                            type="button"
+                            onClick={() => setTranslationTarget(cat)}
+                            title={t('translations.buttonTitle')}
+                            className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600"
+                          >
+                            <Globe className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEdit(cat)}
@@ -221,13 +264,21 @@ export default function CategoriesAdminTab() {
                 <label className="mb-1 block text-xs font-semibold text-stone-600">
                   URL hình ảnh (tùy chọn)
                 </label>
-                <input
-                  type="url"
-                  value={logo}
-                  onChange={(e) => setLogo(e.target.value)}
-                  placeholder="https://example.com/category.png"
-                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={logo}
+                    onChange={(e) => setLogo(e.target.value)}
+                    placeholder="https://example.com/category.png"
+                    className="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                  />
+                  <ImageUploadButton
+                    compact
+                    onUploaded={([url]) => {
+                      if (url) setLogo(url)
+                    }}
+                  />
+                </div>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-stone-600">
@@ -272,6 +323,16 @@ export default function CategoriesAdminTab() {
             </form>
           </div>
         </div>
+      )}
+
+      {translationTarget && (
+        <TranslationsModal
+          entityType="category"
+          entityId={translationTarget.id}
+          entityName={translationTarget.name}
+          onClose={() => setTranslationTarget(null)}
+          onChanged={() => void fetchCategories()}
+        />
       )}
 
       {deleteTarget && (

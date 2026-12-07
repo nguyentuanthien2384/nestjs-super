@@ -1,11 +1,31 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { CheckCircle2, Loader2, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
+import {
+  CheckCircle2,
+  Eye,
+  Loader2,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Trash2,
+  Users,
+  X
+} from 'lucide-react'
+import ImageUploadButton from '../ImageUploadButton'
 import Pagination from '../Pagination'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
-import { getApiErrorMessage, getInitials, getValidImageUrl } from '../../lib/format'
+import { formatDate, getApiErrorMessage, getInitials, getValidImageUrl } from '../../lib/format'
 import http from '../../lib/http'
-import type { AdminUser, PaginatedRes, Role, UserStatus } from '../../types/api'
+import { useI18n } from '../../lib/i18n'
+import type {
+  AdminUser,
+  PaginatedRes,
+  PermissionSummary,
+  Role,
+  UserProfile,
+  UserStatus
+} from '../../types/api'
 
 const STATUS_BADGES: Record<UserStatus, string> = {
   ACTIVE: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20',
@@ -15,6 +35,7 @@ const STATUS_BADGES: Record<UserStatus, string> = {
 
 export default function UsersAdminTab() {
   const { user: currentUser } = useAuth()
+  const { lang } = useI18n()
   const toast = useToast()
 
   const [users, setUsers] = useState<AdminUser[]>([])
@@ -38,6 +59,34 @@ export default function UsersAdminTab() {
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [failedAvatars, setFailedAvatars] = useState<Record<number, boolean>>({})
+
+  const [detailUser, setDetailUser] = useState<UserProfile | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+
+  const detailPermissionsByModule = useMemo(() => {
+    if (!detailUser) return []
+    const groups = new Map<string, PermissionSummary[]>()
+    for (const p of detailUser.role.permissions) {
+      const key = p.module || 'Khác'
+      const list = groups.get(key)
+      if (list) list.push(p)
+      else groups.set(key, [p])
+    }
+    return Array.from(groups.entries())
+  }, [detailUser])
+
+  const openDetail = async (userId: number) => {
+    setDetailUser(null)
+    setDetailLoading(true)
+    try {
+      const res = await http.get<UserProfile>(`/users/${userId}`)
+      setDetailUser(res.data)
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Không thể tải thông tin chi tiết người dùng.'))
+    } finally {
+      setDetailLoading(false)
+    }
+  }
 
   const fetchUsers = useCallback(async () => {
     setIsLoading(true)
@@ -260,6 +309,23 @@ export default function UsersAdminTab() {
                         <div className="flex justify-end gap-1.5">
                           <button
                             type="button"
+                            onClick={() => void openDetail(u.id)}
+                            title="Xem chi tiết & quyền hạn"
+                            className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-800"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                          {!isSelf && (
+                            <Link
+                              to={`/chat?to=${u.id}&name=${encodeURIComponent(u.name)}`}
+                              title="Nhắn tin"
+                              className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600"
+                            >
+                              <MessageCircle className="h-4 w-4" />
+                            </Link>
+                          )}
+                          <button
+                            type="button"
                             disabled={isSelf}
                             title={isSelf ? 'Không thể tự sửa tài khoản đang đăng nhập' : 'Chỉnh sửa'}
                             onClick={() => openEdit(u)}
@@ -405,13 +471,21 @@ export default function UsersAdminTab() {
                 <label className="mb-1 block text-xs font-semibold text-stone-600">
                   URL ảnh đại diện (tùy chọn)
                 </label>
-                <input
-                  type="url"
-                  value={avatar}
-                  onChange={(e) => setAvatar(e.target.value)}
-                  placeholder="https://example.com/avatar.jpg"
-                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={avatar}
+                    onChange={(e) => setAvatar(e.target.value)}
+                    placeholder="https://example.com/avatar.jpg"
+                    className="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
+                  />
+                  <ImageUploadButton
+                    compact
+                    onUploaded={([url]) => {
+                      if (url) setAvatar(url)
+                    }}
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -436,6 +510,93 @@ export default function UsersAdminTab() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {(detailLoading || detailUser) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-stone-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-stone-100 pb-3">
+              <h2 className="text-base font-extrabold text-stone-900">
+                {detailUser ? `Chi tiết người dùng #${detailUser.id}` : 'Chi tiết người dùng'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailUser(null)
+                  setDetailLoading(false)
+                }}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {detailLoading || !detailUser ? (
+              <div className="flex min-h-40 items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-orange-600" />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <dl className="grid grid-cols-1 gap-3 rounded-2xl bg-stone-50 p-4 text-xs sm:grid-cols-2">
+                  <div>
+                    <dt className="text-stone-400">Họ tên</dt>
+                    <dd className="mt-0.5 font-bold text-stone-900">{detailUser.name}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-stone-400">Email</dt>
+                    <dd className="mt-0.5 font-semibold text-stone-800">{detailUser.email}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-stone-400">Số điện thoại</dt>
+                    <dd className="mt-0.5 font-semibold text-stone-800">{detailUser.phoneNumber || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-stone-400">Vai trò & Trạng thái</dt>
+                    <dd className="mt-0.5 font-semibold text-stone-800">
+                      {detailUser.role.name} · {detailUser.status}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-stone-400">Ngày tạo</dt>
+                    <dd className="mt-0.5 text-stone-700">{formatDate(detailUser.createdAt, true, lang)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-stone-400">Cập nhật gần nhất</dt>
+                    <dd className="mt-0.5 text-stone-700">{formatDate(detailUser.updatedAt, true, lang)}</dd>
+                  </div>
+                </dl>
+
+                <div>
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-stone-600">
+                    Quyền hạn hiệu lực ({detailUser.role.permissions.length})
+                  </p>
+                  <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                    {detailPermissionsByModule.map(([mod, perms]) => (
+                      <div key={mod} className="rounded-xl border border-stone-200 bg-white p-3">
+                        <p className="mb-1.5 text-xs font-bold text-stone-800">
+                          {mod} ({perms.length})
+                        </p>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {perms.map((p) => (
+                            <div
+                              key={p.id}
+                              className="rounded-lg bg-stone-50 px-2.5 py-1.5 text-[11px]"
+                            >
+                              <p className="truncate font-semibold text-stone-800">{p.name}</p>
+                              <p className="truncate font-mono text-[10px] text-stone-500">
+                                {p.method} {p.path}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

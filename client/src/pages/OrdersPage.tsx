@@ -2,24 +2,30 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
+  Clock,
   Copy,
   Eye,
   ImagePlus,
   Loader2,
   MapPin,
+  MessageCircle,
   PackageCheck,
   Phone,
   Plus,
   RotateCcw,
   Star,
+  Store,
   Trash2,
   User,
   X,
   XCircle
 } from 'lucide-react'
+import ImageUploadButton from '../components/ImageUploadButton'
 import Pagination from '../components/Pagination'
 import ProductImage from '../components/ProductImage'
 import StarRating from '../components/StarRating'
+import { useAuth } from '../contexts/AuthContext'
+import { useRealtime } from '../contexts/RealtimeContext'
 import { useToast } from '../contexts/ToastContext'
 import {
   formatCurrency,
@@ -56,6 +62,8 @@ interface ReviewTarget {
 }
 
 export default function OrdersPage() {
+  const { user } = useAuth()
+  const { lastPaymentSuccessAt } = useRealtime()
   const { lang, t } = useI18n()
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -114,6 +122,26 @@ export default function OrdersPage() {
   useEffect(() => {
     void fetchOrders()
   }, [fetchOrders])
+
+  // Auto-refresh orders & active detail modal when Socket.IO /payment emits payment success
+  const prevPaymentAtRef = useRef<number | null>(lastPaymentSuccessAt)
+  const detailOrderRef = useRef<OrderDetail | null>(detailOrder)
+  useEffect(() => {
+    detailOrderRef.current = detailOrder
+  }, [detailOrder])
+
+  useEffect(() => {
+    if (!lastPaymentSuccessAt || lastPaymentSuccessAt === prevPaymentAtRef.current) return
+    prevPaymentAtRef.current = lastPaymentSuccessAt
+    void fetchOrders()
+    const currentDetail = detailOrderRef.current
+    if (currentDetail && currentDetail.status === 'PENDING_PAYMENT') {
+      http
+        .get<OrderDetail>(`/orders/${currentDetail.id}`)
+        .then((res) => setDetailOrder(res.data))
+        .catch(() => {})
+    }
+  }, [lastPaymentSuccessAt, fetchOrders])
 
   const setStatusTab = (key: OrderStatus | 'ALL') => {
     const next = new URLSearchParams()
@@ -317,6 +345,15 @@ export default function OrdersPage() {
                       {payCode}
                       <Copy className="h-3 w-3" />
                     </button>
+                    {order.shopId !== null && (
+                      <Link
+                        to={`/?createdById=${order.shopId}`}
+                        className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-stone-600 ring-1 ring-stone-200 transition hover:border-orange-300 hover:text-orange-700"
+                      >
+                        <Store className="h-3 w-3 text-orange-600" />
+                        {t('orders.shopLink', { id: order.shopId })}
+                      </Link>
+                    )}
                   </div>
 
                   <span
@@ -326,6 +363,24 @@ export default function OrdersPage() {
                     {meta.label}
                   </span>
                 </div>
+
+                {order.status === 'PENDING_PAYMENT' && (() => {
+                  const deadlineMs = new Date(order.createdAt).getTime() + 24 * 60 * 60 * 1000
+                  if (!Number.isFinite(deadlineMs)) return null
+                  const expired = Date.now() >= deadlineMs
+                  return (
+                    <div className="flex items-center gap-1.5 border-b border-amber-100 bg-amber-50/60 px-4 py-2 text-xs text-amber-800 sm:px-5">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      <span>
+                        {expired
+                          ? t('orders.payExpiredHint')
+                          : t('orders.payDeadline', {
+                              date: formatDate(new Date(deadlineMs).toISOString(), true, lang)
+                            })}
+                      </span>
+                    </div>
+                  )
+                })()}
 
                 {/* Items */}
                 <div className="divide-y divide-stone-100 px-4 sm:px-5">
@@ -407,7 +462,16 @@ export default function OrdersPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {order.shopId !== null && user?.id !== order.shopId && (
+                      <Link
+                        to={`/chat?to=${order.shopId}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:text-orange-700"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 text-orange-600" />
+                        {t('orders.chatShop')}
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => void openDetail(order.id)}
@@ -675,6 +739,19 @@ export default function OrdersPage() {
                     <Plus className="h-3.5 w-3.5" />
                     {t('common.add')}
                   </button>
+                  <ImageUploadButton
+                    multiple
+                    compact
+                    onUploaded={(urls) =>
+                      setReviewMedias((prev) => {
+                        const existing = new Set(prev.map((m) => m.url))
+                        const additions = urls
+                          .filter((u) => !existing.has(u))
+                          .map((url) => ({ url, type: 'IMAGE' as MediaType }))
+                        return [...prev, ...additions]
+                      })
+                    }
+                  />
                 </div>
                 {reviewMedias.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">

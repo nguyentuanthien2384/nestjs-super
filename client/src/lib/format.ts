@@ -133,7 +133,12 @@ const KNOWN_ERROR_MESSAGES_VI: Record<string, string> = {
   'Error.RoleAlreadyExists': 'Tên vai trò đã tồn tại.',
   'Error.ProhibitedActionOnBaseRole': 'Không thể chỉnh sửa hoặc xóa vai trò mặc định của hệ thống.',
   'Error.PermissionAlreadyExists': 'Phân quyền này (path + method) đã tồn tại.',
-  'Error.LanguageAlreadyExists': 'Mã ngôn ngữ đã tồn tại.'
+  'Error.LanguageAlreadyExists': 'Mã ngôn ngữ đã tồn tại.',
+  'Error.BrandTranslationAlreadyExists': 'Bản dịch thương hiệu cho ngôn ngữ này đã tồn tại.',
+  'Error.CategoryTranslationAlreadyExists': 'Bản dịch danh mục cho ngôn ngữ này đã tồn tại.',
+  'Error.ProductTranslationAlreadyExists': 'Bản dịch sản phẩm cho ngôn ngữ này đã tồn tại.',
+  'SKU already exists in cart': 'Phân loại (SKU) này đã có trong giỏ hàng.',
+  'Cannot set category as its own parent': 'Không thể chọn chính danh mục này làm danh mục cha.'
 }
 
 const KNOWN_ERROR_MESSAGES_EN: Record<string, string> = {
@@ -177,7 +182,12 @@ const KNOWN_ERROR_MESSAGES_EN: Record<string, string> = {
   'Error.RoleAlreadyExists': 'Role name already exists.',
   'Error.ProhibitedActionOnBaseRole': 'System default roles cannot be edited or deleted.',
   'Error.PermissionAlreadyExists': 'This permission (path + method) already exists.',
-  'Error.LanguageAlreadyExists': 'Language code already exists.'
+  'Error.LanguageAlreadyExists': 'Language code already exists.',
+  'Error.BrandTranslationAlreadyExists': 'A brand translation for this language already exists.',
+  'Error.CategoryTranslationAlreadyExists': 'A category translation for this language already exists.',
+  'Error.ProductTranslationAlreadyExists': 'A product translation for this language already exists.',
+  'SKU already exists in cart': 'This SKU variant is already in your cart.',
+  'Cannot set category as its own parent': 'Cannot set a category as its own parent.'
 }
 
 function getErrorMap(lang: LangCode): Record<string, string> {

@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import {
   CheckCircle2,
   ExternalLink,
+  Globe,
   Loader2,
   Package,
   Pencil,
@@ -11,24 +12,40 @@ import {
   Trash2,
   X
 } from 'lucide-react'
+import ImageUploadButton from '../ImageUploadButton'
 import Pagination from '../Pagination'
 import ProductImage from '../ProductImage'
+import TranslationsModal from './TranslationsModal'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
-import { formatCurrency, getApiErrorMessage } from '../../lib/format'
+import { invalidateCatalogCache } from '../../lib/catalogCache'
+import { formatCurrency, formatDate, getApiErrorMessage } from '../../lib/format'
 import http from '../../lib/http'
+import { useI18n } from '../../lib/i18n'
 import type {
   AdminUser,
   Brand,
   Category,
   GetCategoriesRes,
+  OrderBy,
   PaginatedRes,
   Product,
   ProductDetail,
+  SortBy,
   UpsertProductPayload,
   UpsertSKUPayload,
   Variant
 } from '../../types/api'
+
+type PublishMode = 'now' | 'schedule' | 'draft'
+type ManageSortKey = 'newest' | 'sale' | 'price_asc' | 'price_desc'
+
+function toLocalDateTimeInput(dateInput: Date | string): string {
+  const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 function generateSkuValues(variants: Variant[]): string[] {
   if (variants.length === 0) return ['']
@@ -79,8 +96,15 @@ function parseVariantDrafts(drafts: VariantDraft[]): Variant[] {
 
 export default function ProductsAdminTab() {
   const { user } = useAuth()
+  const { lang, t } = useI18n()
   const toast = useToast()
   const isAdmin = user?.role.name === 'ADMIN'
+  const canManageTranslations = Boolean(
+    user &&
+      (isAdmin ||
+        user.role.name === 'SELLER' ||
+        user.role.permissions.some((p) => p.path.startsWith('/product-translations')))
+  )
 
   const [products, setProducts] = useState<Product[]>([])
   const [totalItems, setTotalItems] = useState(0)
@@ -91,6 +115,9 @@ export default function ProductsAdminTab() {
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [publicFilter, setPublicFilter] = useState<'all' | 'true' | 'false'>('all')
+  const [brandFilter, setBrandFilter] = useState<number>(0)
+  const [categoryFilter, setCategoryFilter] = useState<number>(0)
+  const [sortKey, setSortKey] = useState<ManageSortKey>('newest')
   const [selectedSellerId, setSelectedSellerId] = useState<number>(() => user?.id ?? 0)
 
   const [brands, setBrands] = useState<Brand[]>([])
@@ -108,7 +135,8 @@ export default function ProductsAdminTab() {
   const [virtualPrice, setVirtualPrice] = useState('0')
   const [brandId, setBrandId] = useState<number>(0)
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<number[]>([])
-  const [isPublished, setIsPublished] = useState(true)
+  const [publishMode, setPublishMode] = useState<PublishMode>('now')
+  const [scheduledAt, setScheduledAt] = useState('')
   const [editingPublishedAt, setEditingPublishedAt] = useState<string | null>(null)
   const [images, setImages] = useState<string[]>([])
   const [imageInput, setImageInput] = useState('')
@@ -117,6 +145,7 @@ export default function ProductsAdminTab() {
     { value: '', price: 0, stock: 100, image: '' }
   ])
 
+  const [translationTarget, setTranslationTarget] = useState<Product | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -168,14 +197,26 @@ export default function ProductsAdminTab() {
   const fetchProducts = useCallback(async () => {
     if (!selectedSellerId) return
     setIsLoading(true)
+    const sortMapping: Record<ManageSortKey, { sortBy: SortBy; orderBy: OrderBy }> = {
+      newest: { sortBy: 'createdAt', orderBy: 'desc' },
+      sale: { sortBy: 'sale', orderBy: 'desc' },
+      price_asc: { sortBy: 'price', orderBy: 'asc' },
+      price_desc: { sortBy: 'price', orderBy: 'desc' }
+    }
+    const { sortBy, orderBy } = sortMapping[sortKey]
     try {
       const res = await http.get<PaginatedRes<Product>>('/manage-product/products', {
         params: {
           page,
           limit: 10,
+          lang: 'all',
           createdById: selectedSellerId,
           name: searchQuery || undefined,
-          isPublic: publicFilter === 'all' ? undefined : publicFilter
+          isPublic: publicFilter === 'all' ? undefined : publicFilter,
+          brandIds: brandFilter > 0 ? [brandFilter] : undefined,
+          categories: categoryFilter > 0 ? [categoryFilter] : undefined,
+          sortBy,
+          orderBy
         }
       })
       setProducts(res.data.data)
@@ -186,7 +227,7 @@ export default function ProductsAdminTab() {
     } finally {
       setIsLoading(false)
     }
-  }, [page, selectedSellerId, searchQuery, publicFilter, toast])
+  }, [page, selectedSellerId, searchQuery, publicFilter, brandFilter, categoryFilter, sortKey, toast])
 
   useEffect(() => {
     void fetchProducts()
@@ -209,7 +250,8 @@ export default function ProductsAdminTab() {
     setVirtualPrice('120000')
     setBrandId(brands[0]?.id ?? 0)
     setSelectedCategoryIds([])
-    setIsPublished(true)
+    setPublishMode('now')
+    setScheduledAt(toLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)))
     setEditingPublishedAt(null)
     setImages([])
     setImageInput('')
@@ -234,8 +276,16 @@ export default function ProductsAdminTab() {
       setVirtualPrice(String(p.virtualPrice))
       setBrandId(p.brandId)
       setSelectedCategoryIds(p.categories.map((c) => c.id))
-      const currentlyPublic = Boolean(p.publishedAt && new Date(p.publishedAt) <= new Date())
-      setIsPublished(currentlyPublic)
+      if (!p.publishedAt) {
+        setPublishMode('draft')
+        setScheduledAt(toLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)))
+      } else if (new Date(p.publishedAt).getTime() > Date.now()) {
+        setPublishMode('schedule')
+        setScheduledAt(toLocalDateTimeInput(p.publishedAt))
+      } else {
+        setPublishMode('now')
+        setScheduledAt(toLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)))
+      }
       setEditingPublishedAt(p.publishedAt)
       setImages(p.images ?? [])
       setImageInput('')
@@ -340,11 +390,20 @@ export default function ProductsAdminTab() {
       })
     )
 
-    const resolvedPublishedAt = isPublished
-      ? editingPublishedAt && new Date(editingPublishedAt) <= new Date()
-        ? editingPublishedAt
-        : new Date().toISOString()
-      : null
+    let resolvedPublishedAt: string | null = null
+    if (publishMode === 'now') {
+      resolvedPublishedAt =
+        editingPublishedAt && new Date(editingPublishedAt) <= new Date()
+          ? editingPublishedAt
+          : new Date().toISOString()
+    } else if (publishMode === 'schedule') {
+      const parsedSchedule = new Date(scheduledAt)
+      if (!scheduledAt || Number.isNaN(parsedSchedule.getTime()) || parsedSchedule.getTime() <= Date.now()) {
+        toast.warning('Vui lòng chọn thời điểm hẹn đăng bán ở tương lai.')
+        return
+      }
+      resolvedPublishedAt = parsedSchedule.toISOString()
+    }
 
     const payload: UpsertProductPayload = {
       name: cleanName,
@@ -367,6 +426,7 @@ export default function ProductsAdminTab() {
         await http.post('/manage-product/products', payload)
         toast.success('Đã tạo sản phẩm mới.')
       }
+      invalidateCatalogCache()
       setModalOpen(false)
       await fetchProducts()
     } catch (err) {
@@ -382,6 +442,7 @@ export default function ProductsAdminTab() {
     try {
       await http.delete(`/manage-product/products/${deleteTarget.id}`)
       toast.success(`Đã xóa sản phẩm "${deleteTarget.name}".`)
+      invalidateCatalogCache()
       setDeleteTarget(null)
       if (products.length === 1 && page > 1) {
         setPage((p) => p - 1)
@@ -437,6 +498,56 @@ export default function ProductsAdminTab() {
             <option value="all">Tất cả trạng thái</option>
             <option value="true">Đang hiển thị</option>
             <option value="false">Bản nháp / Ẩn</option>
+          </select>
+
+          {brands.length > 0 && (
+            <select
+              value={brandFilter}
+              onChange={(e) => {
+                setPage(1)
+                setBrandFilter(Number(e.target.value))
+              }}
+              className="h-9 max-w-44 rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-medium text-stone-700 focus:border-orange-500 focus:bg-white focus:outline-none"
+            >
+              <option value={0}>Tất cả thương hiệu</option>
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {categories.length > 0 && (
+            <select
+              value={categoryFilter}
+              onChange={(e) => {
+                setPage(1)
+                setCategoryFilter(Number(e.target.value))
+              }}
+              className="h-9 max-w-44 rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-medium text-stone-700 focus:border-orange-500 focus:bg-white focus:outline-none"
+            >
+              <option value={0}>Tất cả danh mục</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={sortKey}
+            onChange={(e) => {
+              setPage(1)
+              setSortKey(e.target.value as ManageSortKey)
+            }}
+            className="h-9 rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-medium text-stone-700 focus:border-orange-500 focus:bg-white focus:outline-none"
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="sale">Bán chạy</option>
+            <option value="price_asc">Giá thấp → cao</option>
+            <option value="price_desc">Giá cao → thấp</option>
           </select>
 
           {isAdmin && sellers.length > 0 && (
@@ -497,15 +608,16 @@ export default function ProductsAdminTab() {
                   <th className="px-4 py-3">Thương hiệu</th>
                   <th className="px-4 py-3">Giá bán</th>
                   <th className="px-4 py-3">Biến thể</th>
+                  <th className="px-4 py-3">Bản dịch</th>
                   <th className="px-4 py-3">Trạng thái</th>
                   <th className="px-4 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {products.map((product) => {
-                  const isPublic = Boolean(
-                    product.publishedAt && new Date(product.publishedAt) <= new Date()
-                  )
+                  const publishedDate = product.publishedAt ? new Date(product.publishedAt) : null
+                  const isPublic = Boolean(publishedDate && publishedDate <= new Date())
+                  const isScheduled = Boolean(publishedDate && publishedDate > new Date())
                   return (
                     <tr key={product.id} className="transition hover:bg-stone-50/60">
                       <td className="px-4 py-3">
@@ -544,15 +656,35 @@ export default function ProductsAdminTab() {
                           : 'Mặc định'}
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            isPublic
-                              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20'
-                              : 'bg-stone-100 text-stone-600 ring-1 ring-stone-300'
-                          }`}
-                        >
-                          {isPublic ? 'Đang bán' : 'Bản nháp'}
-                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {product.productTranslations && product.productTranslations.length > 0 ? (
+                            product.productTranslations.map((tr) => (
+                              <span
+                                key={tr.id}
+                                className="inline-flex rounded-md bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-stone-700"
+                              >
+                                {tr.languageId}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-xs text-stone-400">—</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {isPublic ? (
+                          <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-600/20">
+                            Đang bán
+                          </span>
+                        ) : isScheduled ? (
+                          <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-600/20">
+                            Hẹn giờ · {formatDate(product.publishedAt!, true, lang)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 ring-1 ring-stone-300">
+                            Bản nháp
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
@@ -564,6 +696,16 @@ export default function ProductsAdminTab() {
                             >
                               <ExternalLink className="h-4 w-4" />
                             </Link>
+                          )}
+                          {canManageTranslations && (
+                            <button
+                              type="button"
+                              onClick={() => setTranslationTarget(product)}
+                              title={t('translations.buttonTitle')}
+                              className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600"
+                            >
+                              <Globe className="h-4 w-4" />
+                            </button>
                           )}
                           <button
                             type="button"
@@ -682,16 +824,28 @@ export default function ProductsAdminTab() {
                     </select>
                   </div>
 
-                  <div className="flex items-end">
-                    <label className="flex h-10 w-full items-center gap-2.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm font-medium text-stone-700">
-                      <input
-                        type="checkbox"
-                        checked={isPublished}
-                        onChange={(e) => setIsPublished(e.target.checked)}
-                        className="h-4 w-4 accent-orange-600"
-                      />
-                      Công khai sản phẩm ngay
+                  <div className="space-y-2">
+                    <label className="mb-1 block text-xs font-semibold text-stone-600">
+                      Trạng thái đăng bán
                     </label>
+                    <select
+                      value={publishMode}
+                      onChange={(e) => setPublishMode(e.target.value as PublishMode)}
+                      className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm font-medium text-stone-800 focus:border-orange-500 focus:bg-white focus:outline-none"
+                    >
+                      <option value="now">Công khai ngay</option>
+                      <option value="schedule">Hẹn giờ đăng bán</option>
+                      <option value="draft">Lưu bản nháp / Ẩn</option>
+                    </select>
+                    {publishMode === 'schedule' && (
+                      <input
+                        type="datetime-local"
+                        required
+                        value={scheduledAt}
+                        onChange={(e) => setScheduledAt(e.target.value)}
+                        className="h-9 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs font-medium text-stone-800 focus:border-orange-500 focus:outline-none"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -726,13 +880,13 @@ export default function ProductsAdminTab() {
                   <label className="mb-1.5 block text-xs font-semibold text-stone-600">
                     Hình ảnh sản phẩm (URL)
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <input
                       type="text"
                       value={imageInput}
                       onChange={(e) => setImageInput(e.target.value)}
                       placeholder="https://example.com/product.jpg"
-                      className="h-9 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs focus:border-orange-500 focus:bg-white focus:outline-none"
+                      className="h-9 min-w-48 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs focus:border-orange-500 focus:bg-white focus:outline-none"
                     />
                     <button
                       type="button"
@@ -741,6 +895,13 @@ export default function ProductsAdminTab() {
                     >
                       Thêm ảnh
                     </button>
+                    <ImageUploadButton
+                      multiple
+                      compact
+                      onUploaded={(urls) =>
+                        setImages((prev) => Array.from(new Set([...prev, ...urls])))
+                      }
+                    />
                   </div>
                   {images.length > 0 && (
                     <div className="mt-2.5 flex flex-wrap gap-2">
@@ -868,19 +1029,34 @@ export default function ProductsAdminTab() {
                               />
                             </td>
                             <td className="px-3 py-2">
-                              <input
-                                type="text"
-                                value={sku.image}
-                                onChange={(e) =>
-                                  setSkus((prev) =>
-                                    prev.map((item, i) =>
-                                      i === idx ? { ...item, image: e.target.value } : item
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={sku.image}
+                                  onChange={(e) =>
+                                    setSkus((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, image: e.target.value } : item
+                                      )
                                     )
-                                  )
-                                }
-                                placeholder="https://..."
-                                className="h-8 w-full min-w-36 rounded-lg border border-stone-200 px-2 text-xs"
-                              />
+                                  }
+                                  placeholder="https://..."
+                                  className="h-8 w-full min-w-32 rounded-lg border border-stone-200 px-2 text-xs"
+                                />
+                                <ImageUploadButton
+                                  compact
+                                  label="↑"
+                                  className="h-8! px-2!"
+                                  onUploaded={([url]) => {
+                                    if (!url) return
+                                    setSkus((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, image: url } : item
+                                      )
+                                    )
+                                  }}
+                                />
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -914,6 +1090,16 @@ export default function ProductsAdminTab() {
             )}
           </div>
         </div>
+      )}
+
+      {translationTarget && (
+        <TranslationsModal
+          entityType="product"
+          entityId={translationTarget.id}
+          entityName={translationTarget.name}
+          onClose={() => setTranslationTarget(null)}
+          onChanged={() => void fetchProducts()}
+        />
       )}
 
       {/* Delete Confirm Modal */}

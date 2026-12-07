@@ -1,4 +1,5 @@
 import { CACHE_MANAGER } from '@nestjs/cache-manager'
+import { INestApplication } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { Cache } from 'cache-manager'
 import { AppModule } from 'src/app.module'
@@ -21,7 +22,15 @@ const prisma = new PrismaService()
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule)
-  await app.listen(3010)
+  try {
+    await app.init()
+    await syncPermissions(app)
+  } finally {
+    await Promise.all([prisma.$disconnect(), app.close()])
+  }
+}
+
+async function syncPermissions(app: INestApplication) {
   const server = app.getHttpAdapter().getInstance()
   const router = server.router
   const permissionsInDb = await prisma.permission.findMany({
@@ -122,9 +131,6 @@ async function bootstrap() {
     select: { id: true },
   })
   await Promise.all(roles.map((role) => cacheManager.del(`role:${role.id}`)))
-  await prisma.$disconnect()
-  await app.close()
-  process.exit(0)
 }
 
 const updateRole = async (permissionIds: { id: number }[], roleName: string) => {
@@ -146,4 +152,7 @@ const updateRole = async (permissionIds: { id: number }[], roleName: string) => 
     },
   })
 }
-bootstrap()
+bootstrap().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

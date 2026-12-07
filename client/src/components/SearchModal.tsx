@@ -67,14 +67,11 @@ interface BrandGroup {
   ids: number[]
 }
 
-interface NavigableAction {
-  id: string
-  onSelect: () => void
-}
-
 const RECENT_STORAGE_KEY = 'nopiko_recent_searches'
 const MAX_RECENT_SEARCHES = 5
 const PRODUCT_PREVIEW_LIMIT = 6
+const footerButtonClass =
+  'inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border border-stone-200 bg-white px-1.5 font-medium text-stone-600 shadow-sm transition enabled:cursor-pointer enabled:hover:border-orange-300 enabled:hover:bg-orange-50 enabled:hover:text-orange-700 focus-visible:outline-2 focus-visible:outline-orange-500 disabled:opacity-40'
 
 function normalizeVi(value: string): string {
   return value
@@ -149,7 +146,7 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
   const [isSearching, setIsSearching] = useState(() => Boolean(initialQuery.trim()))
   const [settledQuery, setSettledQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [activeIndex, setActiveIndex] = useState(-1)
+  const [activeActionId, setActiveActionId] = useState<string | null>(null)
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches)
   const [retryToken, setRetryToken] = useState(0)
 
@@ -165,7 +162,7 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
   const skipDebounceRef = useRef(Boolean(initialQuery.trim()))
   const requestIdRef = useRef(0)
   const abortControllerRef = useRef<AbortController | null>(null)
-  const itemRefs = useRef<Map<number, HTMLElement>>(new Map())
+  const itemRefs = useRef(new Map<string, HTMLButtonElement>())
 
   const trimmed = inputValue.trim()
 
@@ -312,7 +309,7 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
   const triggerImmediateSearch = useCallback((keyword: string) => {
     skipDebounceRef.current = true
     setInputValue(keyword)
-    setActiveIndex(-1)
+    setActiveActionId(null)
     inputRef.current?.focus({ preventScroll: true })
   }, [])
 
@@ -325,15 +322,21 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
     setSettledQuery('')
     setError(null)
     setIsSearching(false)
-    setActiveIndex(-1)
+    setActiveActionId(null)
     inputRef.current?.focus({ preventScroll: true })
   }, [])
 
   // Pre-paint scroll lock with scrollbar compensation + immediate preventScroll focus
   useLayoutEffect(() => {
-    previousFocusRef.current = document.activeElement as HTMLElement | null
+    const inputEl = inputRef.current
+    const focusedEl = document.activeElement
+    if (focusedEl instanceof HTMLElement && focusedEl !== inputEl) {
+      previousFocusRef.current = focusedEl
+    }
 
-    const rootEl = document.getElementById('root') ?? document.body
+    const pageRoot = document.getElementById('root')
+    const rootEl = pageRoot ?? document.body
+    const previousInert = pageRoot?.inert ?? false
     const widthBefore = rootEl.getBoundingClientRect().width
     const prevOverflow = document.body.style.overflow
     const prevPaddingRight = document.body.style.paddingRight
@@ -345,15 +348,16 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
       document.body.style.paddingRight = `${currentPadding + widthDiff}px`
     }
 
-    const inputEl = inputRef.current
     if (inputEl) {
       inputEl.focus({ preventScroll: true })
       if (inputEl.value) {
         inputEl.select()
       }
     }
+    if (pageRoot) pageRoot.inert = true
 
     return () => {
+      if (pageRoot) pageRoot.inert = previousInert
       document.body.style.overflow = prevOverflow
       document.body.style.paddingRight = prevPaddingRight
       abortControllerRef.current?.abort()
@@ -422,13 +426,13 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
           setProducts(res.data.data)
           setTotalItems(res.data.totalItems)
           setSettledQuery(trimmed)
-          setActiveIndex(-1)
         })
         .catch((err: unknown) => {
           if (axios.isCancel(err) || controller.signal.aborted) return
           if (requestIdRef.current !== reqId) return
           setError(getApiErrorMessage(err, t('search.loadError'), lang))
           setSettledQuery(trimmed)
+          setActiveActionId(null)
         })
         .finally(() => {
           if (requestIdRef.current === reqId && !controller.signal.aborted) {
@@ -456,106 +460,66 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
   const showViewAll = Boolean(trimmed) && !error && (products.length > 0 || settledQuery === trimmed)
   const hasQuickFilters = quickFilters.categories.length > 0 || quickFilters.brands.length > 0
 
-  // Flat ordered list of keyboard-navigable actions matching rendered order
-  const actions = useMemo<NavigableAction[]>(() => {
+  const actionIds = useMemo(() => {
     if (!trimmed) {
-      const list: NavigableAction[] = suggestedKeywords.map((kw) => ({
-        id: `suggest-${kw.id}`,
-        onSelect: () => triggerImmediateSearch(kw.label)
-      }))
-      for (const recent of recentSearches) {
-        list.push({
-          id: `recent-${recent}`,
-          onSelect: () => triggerImmediateSearch(recent)
-        })
-      }
-      return list
+      return [
+        ...suggestedKeywords.map((kw) => `suggest-${kw.id}`),
+        ...recentSearches.map((recent) => `recent-${recent}`)
+      ]
     }
+    if (error) return []
 
-    const list: NavigableAction[] = []
-
-    for (const product of products) {
-      list.push({
-        id: `product-${product.id}`,
-        onSelect: () => navigateAndClose(`/products/${product.id}`, trimmed)
-      })
-    }
-
-    for (const { cat } of quickFilters.categories) {
-      list.push({
-        id: `cat-${cat.id}`,
-        onSelect: () => navigateAndClose(`/?categories=${cat.id}`)
-      })
-    }
-
-    for (const group of quickFilters.brands) {
-      const params = new URLSearchParams()
-      for (const id of group.ids) {
-        params.append('brandIds', String(id))
-      }
-      list.push({
-        id: `brand-${group.key}`,
-        onSelect: () => navigateAndClose(`/?${params.toString()}`)
-      })
-    }
+    const ids = [
+      ...products.map((product) => `product-${product.id}`),
+      ...quickFilters.categories.map(({ cat }) => `cat-${cat.id}`),
+      ...quickFilters.brands.map((group) => `brand-${group.key}`)
+    ]
 
     if (showEmptyResults) {
-      for (const kw of suggestedKeywords) {
-        list.push({
-          id: `empty-suggest-${kw.id}`,
-          onSelect: () => triggerImmediateSearch(kw.label)
-        })
+      ids.push(...suggestedKeywords.map((kw) => `empty-suggest-${kw.id}`))
+    }
+    if (showViewAll) ids.push('view-all')
+
+    return ids
+  }, [trimmed, suggestedKeywords, recentSearches, products, quickFilters, error, showEmptyResults, showViewAll])
+
+  const activeIndex = activeActionId === null ? -1 : actionIds.indexOf(activeActionId)
+
+  const getActionProps = (id: string) => ({
+    ref: (el: HTMLButtonElement | null) => {
+      if (el) {
+        itemRefs.current.set(id, el)
+      } else {
+        itemRefs.current.delete(id)
       }
-    }
+    },
+    onFocus: () => setActiveActionId(id),
+    onMouseMove: () => setActiveActionId(id)
+  })
 
-    if (showViewAll) {
-      list.push({
-        id: 'view-all',
-        onSelect: () => submitFullSearch(trimmed)
-      })
-    }
+  const moveSelection = (direction: -1 | 1) => {
+    const total = actionIds.length
+    if (total === 0) return
 
-    return list
-  }, [
-    trimmed,
-    suggestedKeywords,
-    recentSearches,
-    products,
-    quickFilters,
-    showEmptyResults,
-    showViewAll,
-    triggerImmediateSearch,
-    navigateAndClose,
-    submitFullSearch
-  ])
+    let nextIndex = activeIndex + direction
+    if (nextIndex < 0) nextIndex = total - 1
+    if (nextIndex >= total) nextIndex = 0
 
-  const actionIndexById = useMemo(() => {
-    const map = new Map<string, number>()
-    actions.forEach((action, index) => {
-      map.set(action.id, index)
-    })
-    return map
-  }, [actions])
+    const nextId = actionIds[nextIndex]
+    setActiveActionId(nextId)
+    inputRef.current?.focus({ preventScroll: true })
+    itemRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest' })
+  }
 
-  useEffect(() => {
-    setActiveIndex(-1)
-  }, [trimmed])
-
-  useEffect(() => {
-    if (activeIndex < 0) return
-    const el = itemRefs.current.get(activeIndex)
-    el?.scrollIntoView({ block: 'nearest' })
-  }, [activeIndex])
-
-  const setItemRef = (index: number) => (el: HTMLElement | null) => {
-    if (el) {
-      itemRefs.current.set(index, el)
-    } else {
-      itemRefs.current.delete(index)
+  const selectAction = () => {
+    if (activeIndex !== -1) {
+      itemRefs.current.get(actionIds[activeIndex])?.click()
+    } else if (trimmed) {
+      submitFullSearch(trimmed)
     }
   }
 
-  const handleInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing) return
 
     if (e.key === 'Escape') {
@@ -564,30 +528,26 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
       return
     }
 
-    const total = actions.length
-    const isEmptyMode = !trimmed
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
 
-    if (e.key === 'ArrowDown' || (isEmptyMode && e.key === 'ArrowRight')) {
-      if (total === 0) return
+    const isInput = e.target === inputRef.current
+    const canUseHorizontalArrows = isInput && !inputValue
+
+    if (actionIds.length > 0 && (e.key === 'ArrowDown' || (canUseHorizontalArrows && e.key === 'ArrowRight'))) {
       e.preventDefault()
-      setActiveIndex((prev) => (prev + 1 >= total ? 0 : prev + 1))
+      moveSelection(1)
       return
     }
 
-    if (e.key === 'ArrowUp' || (isEmptyMode && e.key === 'ArrowLeft')) {
-      if (total === 0) return
+    if (actionIds.length > 0 && (e.key === 'ArrowUp' || (canUseHorizontalArrows && e.key === 'ArrowLeft'))) {
       e.preventDefault()
-      setActiveIndex((prev) => (prev <= 0 ? total - 1 : prev - 1))
+      moveSelection(-1)
       return
     }
 
-    if (e.key === 'Enter') {
+    if (isInput && e.key === 'Enter') {
       e.preventDefault()
-      if (activeIndex >= 0 && activeIndex < total) {
-        actions[activeIndex].onSelect()
-      } else if (trimmed) {
-        submitFullSearch(trimmed)
-      }
+      selectAction()
     }
   }
 
@@ -604,6 +564,7 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
         role="dialog"
         aria-modal="true"
         aria-label={t('search.dialogAria')}
+        onKeyDown={handleKeyDown}
         className="animate-search-modal w-full max-w-[680px] overflow-hidden rounded-2xl border border-stone-200/80 bg-white shadow-2xl shadow-stone-900/20"
       >
         {/* Modal Search Header */}
@@ -613,8 +574,10 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
             ref={inputRef}
             type="text"
             value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={handleInputKeyDown}
+            onChange={(e) => {
+              setInputValue(e.target.value)
+              setActiveActionId(null)
+            }}
             placeholder={t('search.modalPlaceholder')}
             aria-label={t('search.dialogAria')}
             className="min-w-0 flex-1 bg-transparent text-base text-stone-900 placeholder:text-stone-400 focus:outline-none sm:text-[17px]"
@@ -633,7 +596,9 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
           <button
             type="button"
             onClick={closeWithoutNavigation}
-            className="shrink-0 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-semibold tracking-wide text-stone-500 shadow-[0_1px_0_rgba(0,0,0,0.04)] transition hover:border-stone-300 hover:bg-stone-100 hover:text-stone-700"
+            aria-label={t('search.hintClose')}
+            aria-keyshortcuts="Escape"
+            className="shrink-0 cursor-pointer rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-semibold tracking-wide text-stone-500 shadow-[0_1px_0_rgba(0,0,0,0.04)] transition hover:border-stone-300 hover:bg-stone-100 hover:text-stone-700 focus-visible:outline-2 focus-visible:outline-orange-500"
           >
             ESC
           </button>
@@ -649,16 +614,13 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
               </p>
               <div className="mt-4 flex flex-wrap gap-2.5">
                 {suggestedKeywords.map((kw) => {
-                  const idx = actionIndexById.get(`suggest-${kw.id}`) ?? -1
-                  const isActive = idx !== -1 && idx === activeIndex
+                  const id = `suggest-${kw.id}`
+                  const isActive = id === activeActionId
                   return (
                     <button
                       key={kw.id}
-                      ref={idx !== -1 ? setItemRef(idx) : undefined}
+                      {...getActionProps(id)}
                       type="button"
-                      onMouseEnter={() => {
-                        if (idx !== -1) setActiveIndex(idx)
-                      }}
                       onClick={() => triggerImmediateSearch(kw.label)}
                       className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition ${
                         isActive
@@ -689,15 +651,11 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {recentSearches.map((recent) => {
-                      const idx = actionIndexById.get(`recent-${recent}`) ?? -1
-                      const isActive = idx !== -1 && idx === activeIndex
+                      const id = `recent-${recent}`
+                      const isActive = id === activeActionId
                       return (
                         <div
                           key={recent}
-                          ref={idx !== -1 ? setItemRef(idx) : undefined}
-                          onMouseEnter={() => {
-                            if (idx !== -1) setActiveIndex(idx)
-                          }}
                           className={`inline-flex items-center rounded-xl border transition ${
                             isActive
                               ? 'border-orange-500 bg-orange-50 ring-2 ring-orange-500/15'
@@ -705,6 +663,7 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
                           }`}
                         >
                           <button
+                            {...getActionProps(id)}
                             type="button"
                             onClick={() => triggerImmediateSearch(recent)}
                             className={`inline-flex items-center gap-1.5 py-1.5 pl-3 pr-1.5 text-xs font-medium ${
@@ -775,8 +734,8 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
                   </p>
                   <div className="space-y-1">
                     {products.map((product) => {
-                      const idx = actionIndexById.get(`product-${product.id}`) ?? -1
-                      const isActive = idx !== -1 && idx === activeIndex
+                      const id = `product-${product.id}`
+                      const isActive = id === activeActionId
                       const displayName = getLocalizedProductName(
                         product.name,
                         product.productTranslations,
@@ -788,11 +747,8 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
                       return (
                         <button
                           key={product.id}
-                          ref={idx !== -1 ? setItemRef(idx) : undefined}
+                          {...getActionProps(id)}
                           type="button"
-                          onMouseEnter={() => {
-                            if (idx !== -1) setActiveIndex(idx)
-                          }}
                           onClick={() => navigateAndClose(`/products/${product.id}`, trimmed)}
                           className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${
                             isActive
@@ -849,16 +805,13 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
                   </p>
                   <div className="space-y-1">
                     {quickFilters.categories.map(({ cat, name }) => {
-                      const idx = actionIndexById.get(`cat-${cat.id}`) ?? -1
-                      const isActive = idx !== -1 && idx === activeIndex
+                      const id = `cat-${cat.id}`
+                      const isActive = id === activeActionId
                       return (
                         <button
-                          key={`cat-${cat.id}`}
-                          ref={idx !== -1 ? setItemRef(idx) : undefined}
+                          key={id}
+                          {...getActionProps(id)}
                           type="button"
-                          onMouseEnter={() => {
-                            if (idx !== -1) setActiveIndex(idx)
-                          }}
                           onClick={() => navigateAndClose(`/?categories=${cat.id}`)}
                           className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${
                             isActive
@@ -880,8 +833,8 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
                     })}
 
                     {quickFilters.brands.map((group) => {
-                      const idx = actionIndexById.get(`brand-${group.key}`) ?? -1
-                      const isActive = idx !== -1 && idx === activeIndex
+                      const id = `brand-${group.key}`
+                      const isActive = id === activeActionId
                       const logoUrl = getValidImageUrl(group.logo)
                       const params = new URLSearchParams()
                       for (const id of group.ids) {
@@ -890,12 +843,9 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
 
                       return (
                         <button
-                          key={`brand-${group.key}`}
-                          ref={idx !== -1 ? setItemRef(idx) : undefined}
+                          key={id}
+                          {...getActionProps(id)}
                           type="button"
-                          onMouseEnter={() => {
-                            if (idx !== -1) setActiveIndex(idx)
-                          }}
                           onClick={() => navigateAndClose(`/?${params.toString()}`)}
                           className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${
                             isActive
@@ -936,16 +886,13 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
                   <p className="mt-1 text-xs text-stone-500">{t('search.emptyDesc')}</p>
                   <div className="mt-4 flex flex-wrap justify-center gap-2">
                     {suggestedKeywords.map((kw) => {
-                      const idx = actionIndexById.get(`empty-suggest-${kw.id}`) ?? -1
-                      const isActive = idx !== -1 && idx === activeIndex
+                      const id = `empty-suggest-${kw.id}`
+                      const isActive = id === activeActionId
                       return (
                         <button
                           key={kw.id}
-                          ref={idx !== -1 ? setItemRef(idx) : undefined}
+                          {...getActionProps(id)}
                           type="button"
-                          onMouseEnter={() => {
-                            if (idx !== -1) setActiveIndex(idx)
-                          }}
                           onClick={() => triggerImmediateSearch(kw.label)}
                           className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
                             isActive
@@ -964,16 +911,12 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
 
               {/* View All Results Row */}
               {showViewAll && (() => {
-                const idx = actionIndexById.get('view-all') ?? -1
-                const isActive = idx !== -1 && idx === activeIndex
+                const isActive = activeActionId === 'view-all'
                 return (
                   <div className="border-t border-stone-100 pt-2">
                     <button
-                      ref={idx !== -1 ? setItemRef(idx) : undefined}
+                      {...getActionProps('view-all')}
                       type="button"
-                      onMouseEnter={() => {
-                        if (idx !== -1) setActiveIndex(idx)
-                      }}
                       onClick={() => submitFullSearch(trimmed)}
                       className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-semibold transition ${
                         isActive
@@ -1002,31 +945,54 @@ function SearchModalContent({ initialQuery, onClose }: SearchModalContentProps) 
         </div>
 
         {/* Footer Bar */}
-        <div className="flex items-center justify-between border-t border-stone-200/80 bg-stone-50/70 px-5 py-3 text-xs text-stone-500">
-          <div className="flex items-center gap-4">
-            <span className="hidden items-center gap-1.5 sm:inline-flex">
-              <kbd className="inline-flex h-5.5 min-w-5.5 items-center justify-center rounded-md border border-stone-200 bg-white px-1 font-sans text-[11px] font-medium text-stone-500 shadow-[0_1px_0_rgba(0,0,0,0.05)]">
-                <ArrowUp className="h-3 w-3" />
-              </kbd>
-              <kbd className="inline-flex h-5.5 min-w-5.5 items-center justify-center rounded-md border border-stone-200 bg-white px-1 font-sans text-[11px] font-medium text-stone-500 shadow-[0_1px_0_rgba(0,0,0,0.05)]">
-                <ArrowDown className="h-3 w-3" />
-              </kbd>
-              <span>{t('search.hintNavigate')}</span>
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/80 bg-stone-50/70 px-3 py-3 text-xs text-stone-500 sm:px-5">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className={footerButtonClass}
+                onClick={() => moveSelection(-1)}
+                disabled={actionIds.length === 0}
+                aria-label={t('search.previousItem')}
+                aria-keyshortcuts="ArrowUp"
+              >
+                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={footerButtonClass}
+                onClick={() => moveSelection(1)}
+                disabled={actionIds.length === 0}
+                aria-label={t('search.nextItem')}
+                aria-keyshortcuts="ArrowDown"
+              >
+                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <span className="hidden sm:inline">{t('search.hintNavigate')}</span>
+            </div>
 
-            <span className="hidden items-center gap-1.5 sm:inline-flex">
-              <kbd className="inline-flex h-5.5 min-w-5.5 items-center justify-center rounded-md border border-stone-200 bg-white px-1.5 font-sans text-[11px] font-medium text-stone-500 shadow-[0_1px_0_rgba(0,0,0,0.05)]">
-                <CornerDownLeft className="h-3 w-3" />
-              </kbd>
-              <span>{t('search.hintSelect')}</span>
-            </span>
+            <button
+              type="button"
+              className={footerButtonClass}
+              onClick={selectAction}
+              disabled={activeIndex === -1 && !trimmed}
+              aria-label={t('search.hintSelect')}
+              aria-keyshortcuts="Enter"
+            >
+              <CornerDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{t('search.hintSelect')}</span>
+            </button>
 
-            <span className="inline-flex items-center gap-1.5">
-              <kbd className="inline-flex h-5.5 min-w-5.5 items-center justify-center rounded-md border border-stone-200 bg-white px-1.5 font-sans text-[11px] font-medium text-stone-500 shadow-[0_1px_0_rgba(0,0,0,0.05)]">
-                ESC
-              </kbd>
-              <span>{t('search.hintClose')}</span>
-            </span>
+            <button
+              type="button"
+              className={footerButtonClass}
+              onClick={closeWithoutNavigation}
+              aria-label={t('search.hintClose')}
+              aria-keyshortcuts="Escape"
+            >
+              <span className="text-[11px]">ESC</span>
+              <span className="hidden sm:inline">{t('search.hintClose')}</span>
+            </button>
           </div>
 
           <span className="text-xs font-bold tracking-tight text-stone-500">

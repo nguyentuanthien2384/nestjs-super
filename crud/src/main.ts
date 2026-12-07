@@ -5,6 +5,7 @@ import { LoggingInterceptor } from 'src/shared/interceptor/logging.interceptor'
 import { TransformInterceptor } from 'src/shared/interceptor/transform.interceptor'
 async function bootstrap() {
   const app = await NestFactory.create(AppModule)
+  app.enableShutdownHooks()
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true, // Tự động loại bỏ các field không được khai báo decorator trong DTO

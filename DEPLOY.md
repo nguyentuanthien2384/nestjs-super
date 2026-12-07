@@ -1,196 +1,92 @@
-# Hướng dẫn Deploy All-in-One trên 1 VPS (Docker Compose + Caddy)
+# Triển khai Nopiko trên một VPS
 
-Cấu hình này đóng gói toàn bộ hệ thống (`client` + `ecom` + `PostgreSQL` + `Redis` + `Caddy`) chạy ổn định trên **1 server duy nhất**, hỗ trợ đầy đủ **Socket.IO (WebSocket)**, **BullMQ**, **Cronjob**, và **tự động cấp/gia hạn SSL HTTPS (Let's Encrypt)**.
+Một bộ Docker Compose chạy storefront React, API e-commerce NestJS, PostgreSQL, Redis và Caddy. Caddy phục vụ storefront, chuyển `/api/*` vào NestJS sau khi bỏ tiền tố `/api`, và chuyển `/socket.io/*` với WebSocket. Khi dùng tên miền, Caddy tự cấp và gia hạn chứng chỉ HTTPS.
 
-## Kiến trúc
+Bật profile `crud` để chạy thêm API CRUD và SQLite trên cùng VPS. CRUD lắng nghe trên loopback của VPS tại cổng `3301`. Dùng SSH tunnel nếu cần truy cập từ máy khác. Thư mục `test/` và `test-script.ts` chứa script kiểm thử.
 
-```text
-Internet (80 / 443)
-        │
-        ▼
-   web (Caddy 2)  ── serve static React SPA (/srv)
-     ├── /api/*        ──► api:3000 (NestJS ecom, tự bỏ prefix /api)
-     └── /socket.io/*  ──► api:3000 (WebSocket upgrade tự động)
-                              ├── postgres:5432 (chỉ mạng nội bộ)
-                              └── redis:6379    (chỉ mạng nội bộ, có password)
-```
+## Chuẩn bị VPS
 
-* Các cổng `3000`, `5432`, `6379` **không** mở ra internet.
-* Dữ liệu bền vững được lưu trong Docker volumes: `postgres_data`, `redis_data`, `ecom_uploads`, `caddy_data`, `caddy_config`.
-* Log của mọi container được xoay vòng tự động (`10MB x 5 file`).
+Cài Docker Engine và Docker Compose có hỗ trợ `up --wait`. Mở cổng SSH và các cổng `80/tcp`, `443/tcp`, `443/udp` trên VPS. Trỏ bản ghi A của tên miền về IPv4 của VPS. Giữ cổng 80 và 443 mặc định khi để Caddy quản lý HTTPS.
 
-> **Ghi chú:** Thư mục `crud/` không nằm trong stack deploy này (chỉ deploy dự án chính `ecom` + `client`).
+## Cấu hình môi trường
 
----
-
-## Yêu cầu VPS khuyến nghị
-
-* **OS**: Ubuntu 22.04 / 24.04 LTS (hoặc Debian 12)
-* **Cấu hình**: Tối thiểu `2 vCPU / 2 GB RAM` (khuyên dùng `4 GB RAM` nếu build Docker trực tiếp trên VPS), ổ SSD >= `25 GB`
-* **Region**: Việt Nam hoặc Singapore (ping thấp)
-* **Swap** (nếu VPS 2 GB RAM, nên thêm 2 GB swap để build không bị OOM):
-  ```bash
-  sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
-  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-  ```
-
----
-
-## Bước 1: Cài Docker & mở Firewall trên VPS
+Tại thư mục gốc repo, tạo tệp `.env` riêng cho VPS.
 
 ```bash
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker "$USER"
-newgrp docker
-
-# Kiểm tra
-docker --version
-docker compose version
-
-# Mở port SSH, HTTP, HTTPS (UFW)
-sudo ufw allow OpenSSH
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw allow 443/udp
-sudo ufw enable
-```
-
----
-
-## Bước 2: Clone code & tạo file `.env`
-
-```bash
-git clone <URL_REPO_CUA_BAN> app
-cd app
 cp .env.production.example .env
+chmod 600 .env
 ```
 
-Tạo nhanh các chuỗi mật khẩu/secret mạnh (dạng hex thuần để tránh lỗi URL encoding cho Postgres/Redis):
+Ví dụ khi dùng tên miền:
 
-```bash
-echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
-echo "REDIS_PASSWORD=$(openssl rand -hex 24)"
-echo "ACCESS_TOKEN_SECRET=$(openssl rand -hex 32)"
-echo "REFRESH_TOKEN_SECRET=$(openssl rand -hex 32)"
-echo "PAYMENT_API_KEY=$(openssl rand -hex 32)"
+```env
+SITE_ADDRESS=shop.example.com
+PUBLIC_URL=https://shop.example.com
 ```
 
-Mở `.env` (`nano .env`) và điền đầy đủ giá trị thật:
+`PUBLIC_URL` là địa chỉ mà trình duyệt sử dụng, bỏ dấu `/` ở cuối. Compose dùng giá trị này để tạo CORS origin, callback Google và URL media. Nếu dùng tệp `.env` cũ, cập nhật hoặc bỏ các giá trị ghi đè `CORS_ORIGIN`, `GOOGLE_REDIRECT_URI`, `GOOGLE_CLIENT_REDIRECT_URI` và `PREFIX_STATIC_ENPOINT`.
 
-* **Nếu chưa có tên miền (test bằng IP VPS `1.2.3.4` hoặc `localhost`)**:
-  ```env
-  SITE_ADDRESS=:80
-  CORS_ORIGIN=http://1.2.3.4
-  GOOGLE_REDIRECT_URI=http://1.2.3.4/api/auth/google/callback
-  GOOGLE_CLIENT_REDIRECT_URI=http://1.2.3.4/oauth-google-callback
-  PREFIX_STATIC_ENPOINT=http://1.2.3.4/api/media/static
-  ```
-* **Nếu đã có tên miền (`yourdomain.com`)**:
-  1. Vào trang quản lý DNS, tạo `A record` trỏ `@` (và `www` nếu dùng) về IP VPS.
-  2. Cập nhật trong `.env`:
-     ```env
-     SITE_ADDRESS=yourdomain.com
-     CORS_ORIGIN=https://yourdomain.com
-     GOOGLE_REDIRECT_URI=https://yourdomain.com/api/auth/google/callback
-     GOOGLE_CLIENT_REDIRECT_URI=https://yourdomain.com/oauth-google-callback
-     PREFIX_STATIC_ENPOINT=https://yourdomain.com/api/media/static
-     ```
-  3. Cập nhật `GOOGLE_REDIRECT_URI` tương ứng trên Google Cloud Console.
-  4. Điền thông tin **Resend** (`RESEND_API_KEY`, `EMAIL_FROM`) và **S3 / Cloudflare R2** (`S3_*`).
+- Tạo giá trị riêng cho `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `PAYMENT_API_KEY` và `ADMIN_PASSWORD` bằng `openssl rand -hex 32`. Mật khẩu PostgreSQL và Redis dạng hex có thể dùng trực tiếp trong URL kết nối.
+- Điền `ADMIN_EMAIL` cùng thông tin tài khoản Admin. Khi bật profile `crud`, tạo thêm ba giá trị độc lập cho `CRUD_ACCESS_TOKEN_SECRET`, `CRUD_REFRESH_TOKEN_SECRET` và `CRUD_API_KEY`.
+- Điền `RESEND_API_KEY` và `EMAIL_FROM` thuộc tên miền gửi đã xác minh để dùng email OTP.
+- Điền `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET`. Đăng ký đúng URL `https://shop.example.com/api/auth/google/callback` trong Google Cloud Console. Với HTTP, Google OAuth hỗ trợ callback localhost để thử nghiệm. [Quy tắc callback của Google](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation)
+- Điền các biến `S3_*` của bucket dùng cho media. `S3_ENPOINT` là endpoint S3 API. Trước khi mở cho khách, thử upload và kiểm tra trình duyệt đọc được URL ảnh trả về.
+- Nếu dùng SePay, cấu hình webhook tới `https://shop.example.com/api/payment/receiver` và đặt API key khớp `PAYMENT_API_KEY`.
 
----
+Để chạy thử trên máy có Docker Desktop, đặt `SITE_ADDRESS=:80`, `WEB_BIND_ADDRESS=127.0.0.1`, `HTTP_PORT=8080` và `PUBLIC_URL=http://localhost:8080`. Có thể dùng giá trị giả cho các dịch vụ bên ngoài khi chỉ kiểm tra khởi động và định tuyến.
 
-## Bước 3: Build & khởi chạy toàn bộ hệ thống
+## Build, migration và khởi tạo dữ liệu
+
+Chạy lệnh sau để triển khai cả hai API. Bỏ `--profile crud` ở các lệnh khi chỉ chạy storefront và API e-commerce.
 
 ```bash
-docker compose up -d --build
+docker compose --profile crud config --quiet
+docker compose --profile crud up --build --wait --wait-timeout 180
+docker compose --profile crud ps
 ```
 
-Khi khởi động, container `api` sẽ tự chạy `prisma migrate deploy` trước khi bật NestJS.
+API e-commerce tự áp dụng migration Prisma cho PostgreSQL khi khởi động. CRUD áp dụng migration riêng cho SQLite trong volume `crud_data`. Nếu chuyển một SQLite đã được tạo bằng `prisma db push` vào volume, hãy sao lưu, đối chiếu schema hiện có với `crud/prisma/migrations/0_init/migration.sql`, rồi đánh dấu migration `0_init` đã áp dụng trước lần khởi động đầu tiên. [Prisma Migrate baselining](https://www.prisma.io/docs/orm/prisma-migrate/workflows/baselining)
 
-Kiểm tra trạng thái các container:
+Sau lần khởi động đầu tiên, tạo role, Admin và ngôn ngữ `vi`/`en`, rồi đồng bộ quyền.
 
 ```bash
-docker compose ps
-docker compose logs -f api web
+docker compose exec api sh -c 'node dist/initialScript/index.js && node dist/initialScript/create-permissions.js'
 ```
 
-Đảm bảo cả 4 service (`postgres`, `redis`, `api`, `web`) đều `Up (healthy)`.
+Có thể chạy lại lệnh khởi tạo. Mật khẩu Admin đã tạo được giữ nguyên. Lệnh đồng bộ quyền lập lại quyền của ba role mặc định theo danh sách endpoint và quy tắc trong script.
 
----
-
-## Bước 4: Seed dữ liệu lần đầu (chỉ chạy 1 lần)
-
-Sau khi `api` đã `healthy`:
+Nếu muốn nạp catalog demo, dùng lệnh dưới đây trên cơ sở dữ liệu thử nghiệm mới. Script có bước xóa mềm sản phẩm và thương hiệu ngoài danh mục mẫu.
 
 ```bash
-# 1. Tạo các role (ADMIN, CLIENT, SELLER) và tài khoản Admin từ biến ADMIN_* trong .env
-docker compose exec api node dist/initialScript/index.js
-
-# 2. Đồng bộ danh sách permissions cho các role
-docker compose exec api node dist/initialScript/create-permissions.js
-
-# 3. (Tùy chọn) Seed sản phẩm mẫu
 docker compose exec api node dist/initialScript/seed-real-products.js
 ```
 
----
-
-## Bước 5: Kiểm tra nhanh
+## Kiểm tra sau triển khai
 
 ```bash
-# Kiểm tra health backend qua Caddy
-curl -i http://localhost/api/health
-# Hoặc với domain HTTPS:
-curl -i https://yourdomain.com/api/health
+curl -fsS https://shop.example.com/api/health
+curl -fsS 'https://shop.example.com/api/products?page=1&limit=10'
+curl -fsS 'https://shop.example.com/socket.io/?EIO=4&transport=polling'
+curl -fsS http://127.0.0.1:3301/
 ```
 
-Kết quả mong đợi: HTTP `200` với `{"status":"ok","timestamp":"..."}`. Sau đó mở trình duyệt vào `https://yourdomain.com` (hoặc `http://<IP_VPS>`).
+Dùng `http://localhost:8080` khi chạy storefront trên máy local. Kiểm tra đăng nhập Admin và tải lại một trang con trên storefront. Kiểm tra Google OAuth, OTP, upload media và webhook thanh toán bằng cấu hình của VPS trước khi mở cho khách.
 
----
+Khi cần Swagger, đặt `ENABLE_SWAGGER=true`, chạy `docker compose up -d api`, rồi mở `/api/api/`. Đưa cờ về `false` và chạy lại lệnh cập nhật sau khi kiểm tra.
 
-## Vận hành thường ngày
+## Cập nhật và sao lưu
 
-### Cập nhật bản mới
 ```bash
 git pull
-docker compose up -d --build
-# Nếu có thêm endpoint mới, đồng bộ lại permission:
-docker compose exec api node dist/initialScript/create-permissions.js
+docker compose --profile crud up --build --wait --wait-timeout 180
+docker compose logs --tail=100 api web
 ```
 
-### Xem log & restart
+Chạy lại script `create-permissions.js` nếu bản cập nhật thay đổi endpoint cần phân quyền. PostgreSQL, Redis, upload cục bộ, SQLite và dữ liệu Caddy nằm trong Docker volumes. Một ví dụ sao lưu PostgreSQL trên VPS Linux:
+
 ```bash
-docker compose logs -f --tail=100 api
-docker compose restart api
+mkdir -p "$HOME/backups"
+docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$HOME/backups/ecom-$(date +%F-%H%M).dump"
 ```
 
-### Backup & Restore PostgreSQL
-```bash
-# Tạo thư mục backup
-mkdir -p ~/backups
-
-# Backup thủ công (file nén .sql.gz)
-set -a && source .env && set +a
-docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip > ~/backups/ecom_$(date +%F_%H%M).sql.gz
-
-# Restore từ file backup
-gunzip -c ~/backups/ecom_YYYY-MM-DD_HHMM.sql.gz | docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
-```
-
-Cronjob backup tự động lúc 3h sáng mỗi ngày (giữ 7 ngày gần nhất) — chạy `crontab -e`:
-```cron
-0 3 * * * cd /path/to/app && set -a && . ./.env && set +a && docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip > ~/backups/ecom_$(date +\%F).sql.gz && find ~/backups -name "ecom_*.sql.gz" -mtime +7 -delete
-```
-
----
-
-## Lưu ý nâng cao
-
-* **Tạm bật Swagger trên server**: Đặt `ENABLE_SWAGGER=true` trong `.env`, chạy `docker compose up -d api`, rồi mở `https://yourdomain.com/api/api/`. Nhớ tắt lại (`false`) sau khi kiểm tra xong.
-* **Chạy sau Cloudflare Proxy (mây cam)**:
-  * Đặt SSL/TLS mode trên Cloudflare là **Full (strict)**.
-  * Đổi `TRUST_PROXY=2` (hoặc cấu hình dải IP proxy phù hợp) để rate limit đọc đúng IP người dùng.
-* **Muốn tách subdomain `api.yourdomain.com`**: Xem phần comment cuối file `deploy/Caddyfile`, đổi `VITE_API_URL=https://api.yourdomain.com` trong `.env`, rồi chạy `docker compose up -d --build web`.
-* **Test trên máy local (Windows/macOS)**: Bật Docker Desktop, chạy `cp .env.production.example .env` (nếu cổng 80 đang bận, đổi `HTTP_PORT=8080` và `CORS_ORIGIN=http://localhost:8080`), sau đó chạy `docker compose up -d --build`.
-* **Bảo mật repo**: Kiểm tra không commit `.env` hay các file chứa token thật (ví dụ `token.md`) lên repository public.
+Lưu bản sao ở nơi riêng với VPS. Khi cần khôi phục, dùng `pg_restore` vào một database trống và kiểm tra dữ liệu trước khi chuyển ứng dụng sang database đó.

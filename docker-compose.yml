@@ -17,7 +17,7 @@ services:
     networks:
       - internal
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-ecom}"']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -62,11 +62,12 @@ services:
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       LOG_TO_FILE: ${LOG_TO_FILE:-false}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
-      TRUST_PROXY: ${TRUST_PROXY:-loopback,uniquelocal}
+      SWAGGER_SERVER_URL: /api
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ecom}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379
       APP_NAME: ${APP_NAME:-Nopiko Ecom}
-      CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN in .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:-${PUBLIC_URL:-http://localhost}}
       EMAIL_FROM: ${EMAIL_FROM:-}
       PAYMENT_API_KEY: ${PAYMENT_API_KEY:?Set PAYMENT_API_KEY in .env}
       ACCESS_TOKEN_EXPIRES_IN: ${ACCESS_TOKEN_EXPIRES_IN:-1h}
@@ -81,9 +82,9 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:?Set RESEND_API_KEY in .env}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID in .env}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set GOOGLE_CLIENT_SECRET in .env}
-      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:?Set GOOGLE_REDIRECT_URI in .env}
-      GOOGLE_CLIENT_REDIRECT_URI: ${GOOGLE_CLIENT_REDIRECT_URI:?Set GOOGLE_CLIENT_REDIRECT_URI in .env}
-      PREFIX_STATIC_ENPOINT: ${PREFIX_STATIC_ENPOINT:?Set PREFIX_STATIC_ENPOINT in .env}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-${PUBLIC_URL:-http://localhost}/api/auth/google/callback}
+      GOOGLE_CLIENT_REDIRECT_URI: ${GOOGLE_CLIENT_REDIRECT_URI:-${PUBLIC_URL:-http://localhost}/oauth-google-callback}
+      PREFIX_STATIC_ENPOINT: ${PREFIX_STATIC_ENPOINT:-${PUBLIC_URL:-http://localhost}/api/media/static}
       S3_BUCKET_NAME: ${S3_BUCKET_NAME:?Set S3_BUCKET_NAME in .env}
       S3_REGION: ${S3_REGION:-ap-southeast-1}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env}
@@ -108,15 +109,35 @@ services:
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
-      - '${HTTP_PORT:-80}:80'
-      - '${HTTPS_PORT:-443}:443'
-      - '${HTTPS_PORT:-443}:443/udp'
+      - '${WEB_BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80'
+      - '${WEB_BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443'
+      - '${WEB_BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443/udp'
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:
       - internal
+    logging: *default-logging
+
+  crud:
+    profiles: [crud]
+    build:
+      context: ./crud
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: file:/app/data/crud.db
+      ACCESS_TOKEN_SECRET: ${CRUD_ACCESS_TOKEN_SECRET:-}
+      REFRESH_TOKEN_SECRET: ${CRUD_REFRESH_TOKEN_SECRET:-}
+      ACCESS_TOKEN_EXPIRES_IN: ${CRUD_ACCESS_TOKEN_EXPIRES_IN:-1h}
+      REFRESH_TOKEN_EXPIRES_IN: ${CRUD_REFRESH_TOKEN_EXPIRES_IN:-7d}
+      SECRET_API_KEY: ${CRUD_API_KEY:-}
+    ports:
+      - '127.0.0.1:${CRUD_PORT:-3301}:3000'
+    volumes:
+      - crud_data:/app/data
     logging: *default-logging
 
 networks:
@@ -129,3 +150,4 @@ volumes:
   ecom_uploads:
   caddy_data:
   caddy_config:
+  crud_data:

@@ -24,7 +24,7 @@ async function bootstrap() {
   const enableSwagger =
     envConfig.ENABLE_SWAGGER !== undefined ? envConfig.ENABLE_SWAGGER === 'true' : envConfig.NODE_ENV !== 'production'
   if (enableSwagger) {
-    const config = new DocumentBuilder()
+    const builder = new DocumentBuilder()
       .setTitle('Ecommerce API')
       .setDescription('The API for the ecommerce application')
       .setVersion('1.0')
@@ -37,7 +37,10 @@ async function bootstrap() {
         },
         'payment-api-key',
       )
-      .build()
+    if (envConfig.SWAGGER_SERVER_URL) {
+      builder.addServer(envConfig.SWAGGER_SERVER_URL)
+    }
+    const config = builder.build()
     const documentFactory = SwaggerModule.createDocument(app, config)
     SwaggerModule.setup('api', app, cleanupOpenApiDoc(documentFactory), {
       swaggerOptions: {

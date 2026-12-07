@@ -42,6 +42,7 @@ const configSchema = z.object({
   TRUST_PROXY: z.string().optional(),
   LOG_TO_FILE: z.enum(['true', 'false']).optional(),
   ENABLE_SWAGGER: z.enum(['true', 'false']).optional(),
+  SWAGGER_SERVER_URL: z.string().optional(),
 })
 
 const configServer = configSchema.safeParse(process.env)

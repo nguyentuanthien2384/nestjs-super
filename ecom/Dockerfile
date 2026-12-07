@@ -3,6 +3,7 @@
 FROM node:24-bookworm-slim AS base
 WORKDIR /app
 ENV CHECKPOINT_DISABLE=1
+ENV PRISMA_SKIP_POSTINSTALL_GENERATE=1
 
 FROM base AS builder
 RUN apt-get update \
@@ -12,7 +13,7 @@ RUN apt-get update \
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN npm ci
-RUN npx prisma generate
+RUN npm exec -- prisma generate
 
 COPY nest-cli.json tsconfig.json tsconfig.build.json ./
 COPY src ./src
@@ -39,12 +40,8 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
-# Pin Prisma CLI version to match package.json for offline migrations at startup
-RUN npm install -g prisma@6.14.0 && npm cache clean --force && prisma --version
-
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/dist ./dist

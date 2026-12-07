@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+test
+.env
+.env.*
+.git
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.tsbuildinfo

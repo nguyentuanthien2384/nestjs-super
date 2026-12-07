@@ -1,0 +1,17 @@
+{
+  "name": "Nopiko Ecom — Mua sắm trực tuyến",
+  "short_name": "Nopiko Ecom",
+  "description": "Nền tảng mua sắm trực tuyến đa cửa hàng, sản phẩm chính hãng, giao hàng toàn quốc.",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#ea580c",
+  "background_color": "#F7F6F3",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

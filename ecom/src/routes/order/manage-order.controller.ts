@@ -2,8 +2,8 @@ import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common'
 import { ZodResponse } from 'nestjs-zod'
 import { ManageOrderService } from 'src/routes/order/manage-order.service'
 import {
+  GetManageOrderDetailResDTO,
   GetManageOrderListQueryDTO,
-  GetOrderDetailResDTO,
   GetOrderListResDTO,
   GetOrderParamsDTO,
   UpdateOrderStatusBodyDTO,
@@ -27,7 +27,7 @@ export class ManageOrderController {
   }
 
   @Get(':orderId')
-  @ZodResponse({ type: GetOrderDetailResDTO })
+  @ZodResponse({ type: GetManageOrderDetailResDTO })
   detail(@Param() param: GetOrderParamsDTO, @ActiveUser() user: AccessTokenPayload) {
     return this.manageOrderService.detail({
       orderId: param.orderId,
@@ -46,6 +46,7 @@ export class ManageOrderController {
     return this.manageOrderService.updateStatus({
       orderId: param.orderId,
       status: body.status,
+      expectedStatus: body.expectedStatus,
       userIdRequest: user.userId,
       roleNameRequest: user.roleName,
     })

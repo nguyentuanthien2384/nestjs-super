@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common'
 import { OrderNotFoundException } from 'src/routes/order/order.error'
 import { GetManageOrderListQueryType } from 'src/routes/order/order.model'
 import { OrderRepo } from 'src/routes/order/order.repo'
-import { OrderStatusType } from 'src/shared/constants/order.constant'
+import { ALLOWED_ORDER_STATUS_TRANSITIONS, OrderStatusType } from 'src/shared/constants/order.constant'
 import { RoleName } from 'src/shared/constants/role.constant'
 
 @Injectable()
@@ -63,17 +63,19 @@ export class ManageOrderService {
       roleNameRequest,
       shopId: order.shopId,
     })
-    return order
+    return { ...order, nextStatuses: [...ALLOWED_ORDER_STATUS_TRANSITIONS[order.status]] }
   }
 
   async updateStatus({
     orderId,
     status,
+    expectedStatus,
     userIdRequest,
     roleNameRequest,
   }: {
     orderId: number
     status: OrderStatusType
+    expectedStatus?: OrderStatusType
     userIdRequest: number
     roleNameRequest: string
   }) {
@@ -89,6 +91,7 @@ export class ManageOrderService {
     return this.orderRepo.updateStatus({
       orderId,
       status,
+      expectedStatus,
       updatedById: userIdRequest,
     })
   }

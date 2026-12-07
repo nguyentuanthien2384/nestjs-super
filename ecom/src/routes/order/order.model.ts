@@ -54,6 +54,10 @@ export const GetOrderDetailResSchema = OrderSchema.extend({
   items: z.array(ProductSKUSnapshotSchema),
 })
 
+export const GetManageOrderDetailResSchema = GetOrderDetailResSchema.extend({
+  nextStatuses: z.array(OrderStatusSchema),
+})
+
 export const CreateOrderBodySchema = z
   .array(
     z.object({
@@ -74,6 +78,7 @@ export const CancelOrderResSchema = OrderSchema
 export const UpdateOrderStatusBodySchema = z
   .object({
     status: OrderStatusSchema,
+    expectedStatus: OrderStatusSchema.optional(),
   })
   .strict()
 export const UpdateOrderStatusResSchema = OrderSchema

@@ -24,14 +24,17 @@ import {
   getLocalizedProductName,
   getValidImageUrl
 } from '../lib/format'
+import {
+  fetchCatalogMeta,
+  fetchProductsDeduped,
+  getCachedCatalogMeta,
+  getCachedProducts
+} from '../lib/catalogCache'
 import { translateVariantAxis, useI18n } from '../lib/i18n'
-import http from '../lib/http'
 import type {
   Brand,
   Category,
-  GetCategoriesRes,
   OrderBy,
-  PaginatedRes,
   Product,
   SortBy
 } from '../types/api'
@@ -63,16 +66,6 @@ export default function HomePage() {
     [t]
   )
 
-  const [categories, setCategories] = useState<Category[]>([])
-  const [brands, setBrands] = useState<Brand[]>([])
-  const [products, setProducts] = useState<Product[]>([])
-  const [totalItems, setTotalItems] = useState(0)
-  const [totalPages, setTotalPages] = useState(1)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
-  const productsRequestIdRef = useRef(0)
-
   // Read filters directly from URL
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
   const nameFilter = searchParams.get('name')?.trim() || ''
@@ -89,6 +82,60 @@ export default function HomePage() {
   const sortByParam = (searchParams.get('sortBy') as SortBy) || 'createdAt'
   const orderByParam = (searchParams.get('orderBy') as OrderBy) || 'desc'
 
+  const productsQueryKey = useMemo(
+    () =>
+      [
+        `p=${page}`,
+        `n=${nameFilter}`,
+        `c=${selectedCategories.join(',')}`,
+        `b=${selectedBrands.join(',')}`,
+        `min=${minPriceParam}`,
+        `max=${maxPriceParam}`,
+        `sb=${sortByParam}`,
+        `ob=${orderByParam}`
+      ].join('&'),
+    [
+      page,
+      nameFilter,
+      selectedCategories,
+      selectedBrands,
+      minPriceParam,
+      maxPriceParam,
+      sortByParam,
+      orderByParam
+    ]
+  )
+
+  const [initialSnapshot] = useState(() => ({
+    meta: getCachedCatalogMeta(lang),
+    products: getCachedProducts(lang, productsQueryKey)
+  }))
+
+  const [categories, setCategories] = useState<Category[]>(
+    () => initialSnapshot.meta?.categories ?? []
+  )
+  const [brands, setBrands] = useState<Brand[]>(() => initialSnapshot.meta?.brands ?? [])
+  const [products, setProducts] = useState<Product[]>(() => initialSnapshot.products?.data ?? [])
+  const [totalItems, setTotalItems] = useState(() => initialSnapshot.products?.totalItems ?? 0)
+  const [totalPages, setTotalPages] = useState(() =>
+    Math.max(1, initialSnapshot.products?.totalPages ?? 1)
+  )
+  const [isLoading, setIsLoading] = useState(() => !initialSnapshot.products)
+  const [isMetaLoading, setIsMetaLoading] = useState(() => !initialSnapshot.meta)
+  const [error, setError] = useState<string | null>(null)
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
+  const productsRequestIdRef = useRef(0)
+  const hasErrorRef = useRef(false)
+  const displayedKeyRef = useRef<string | null>(
+    initialSnapshot.products ? `${lang}:${productsQueryKey}` : null
+  )
+  const productsFingerprintRef = useRef<string>(
+    initialSnapshot.products ? JSON.stringify(initialSnapshot.products) : ''
+  )
+  const metaFingerprintRef = useRef<string>(
+    initialSnapshot.meta ? JSON.stringify(initialSnapshot.meta) : ''
+  )
+
   const [minPriceInput, setMinPriceInput] = useState(minPriceParam)
   const [maxPriceInput, setMaxPriceInput] = useState(maxPriceParam)
 
@@ -102,20 +149,35 @@ export default function HomePage() {
     return match?.key ?? 'newest'
   }, [sortOptions, sortByParam, orderByParam])
 
-  // Load categories & brands once per language change
+  // Load categories & brands once per language change (SWR + in-flight dedup)
   useEffect(() => {
     let active = true
-    Promise.all([
-      http.get<GetCategoriesRes>('/categories'),
-      http.get<PaginatedRes<Brand>>('/brands', { params: { page: 1, limit: 50 } })
-    ])
-      .then(([catRes, brandRes]) => {
+    const cached = getCachedCatalogMeta(lang)
+    if (cached) {
+      const fp = JSON.stringify(cached)
+      if (fp !== metaFingerprintRef.current) {
+        metaFingerprintRef.current = fp
+        setCategories(cached.categories)
+        setBrands(cached.brands)
+      }
+      setIsMetaLoading(false)
+    }
+
+    fetchCatalogMeta(lang)
+      .then((meta) => {
         if (!active) return
-        setCategories(catRes.data.data)
-        setBrands(brandRes.data.data)
+        const fp = JSON.stringify(meta)
+        if (fp !== metaFingerprintRef.current) {
+          metaFingerprintRef.current = fp
+          setCategories(meta.categories)
+          setBrands(meta.brands)
+        }
       })
       .catch(() => {
         // Non-blocking: storefront still renders products
+      })
+      .finally(() => {
+        if (active) setIsMetaLoading(false)
       })
     return () => {
       active = false
@@ -146,15 +208,41 @@ export default function HomePage() {
     return map
   }, [brands, lang])
 
-  const fetchProducts = useCallback(async () => {
-    const reqId = ++productsRequestIdRef.current
-    setIsLoading(true)
-    setError(null)
-    try {
-      const minVal = Number(minPriceParam)
-      const maxVal = Number(maxPriceParam)
-      const res = await http.get<PaginatedRes<Product>>('/products', {
-        params: {
+  const fetchProducts = useCallback(
+    async (forceLoading = false) => {
+      const reqId = ++productsRequestIdRef.current
+      const fullKey = `${lang}:${productsQueryKey}`
+
+      let isBackground = false
+      if (!forceLoading && !hasErrorRef.current) {
+        if (displayedKeyRef.current === fullKey) {
+          isBackground = true
+        } else {
+          const cached = getCachedProducts(lang, productsQueryKey)
+          if (cached) {
+            const cachedFp = JSON.stringify(cached)
+            displayedKeyRef.current = fullKey
+            if (cachedFp !== productsFingerprintRef.current) {
+              productsFingerprintRef.current = cachedFp
+              setProducts(cached.data)
+              setTotalItems(cached.totalItems)
+              setTotalPages(Math.max(1, cached.totalPages))
+            }
+            isBackground = true
+          }
+        }
+      }
+
+      if (!isBackground) {
+        setIsLoading(true)
+        hasErrorRef.current = false
+        setError(null)
+      }
+
+      try {
+        const minVal = Number(minPriceParam)
+        const maxVal = Number(maxPriceParam)
+        const res = await fetchProductsDeduped(lang, productsQueryKey, {
           page,
           limit: PAGE_LIMIT,
           name: nameFilter || undefined,
@@ -164,32 +252,46 @@ export default function HomePage() {
           maxPrice: Number.isFinite(maxVal) && maxVal > 0 ? maxVal : undefined,
           sortBy: sortByParam,
           orderBy: orderByParam
+        })
+        if (productsRequestIdRef.current !== reqId) return
+
+        displayedKeyRef.current = fullKey
+        hasErrorRef.current = false
+        setError(null)
+
+        const fp = JSON.stringify(res)
+        if (fp !== productsFingerprintRef.current) {
+          productsFingerprintRef.current = fp
+          setProducts(res.data)
+          setTotalItems(res.totalItems)
+          setTotalPages(Math.max(1, res.totalPages))
         }
-      })
-      if (productsRequestIdRef.current !== reqId) return
-      setProducts(res.data.data)
-      setTotalItems(res.data.totalItems)
-      setTotalPages(Math.max(1, res.data.totalPages))
-    } catch (err) {
-      if (productsRequestIdRef.current !== reqId) return
-      setError(getApiErrorMessage(err, t('home.loadError'), lang))
-    } finally {
-      if (productsRequestIdRef.current === reqId) {
-        setIsLoading(false)
+      } catch (err) {
+        if (productsRequestIdRef.current !== reqId) return
+        if (!isBackground) {
+          hasErrorRef.current = true
+          setError(getApiErrorMessage(err, t('home.loadError'), lang))
+        }
+      } finally {
+        if (productsRequestIdRef.current === reqId) {
+          setIsLoading(false)
+        }
       }
-    }
-  }, [
-    page,
-    nameFilter,
-    selectedCategories,
-    selectedBrands,
-    minPriceParam,
-    maxPriceParam,
-    sortByParam,
-    orderByParam,
-    lang,
-    t
-  ])
+    },
+    [
+      page,
+      nameFilter,
+      selectedCategories,
+      selectedBrands,
+      minPriceParam,
+      maxPriceParam,
+      sortByParam,
+      orderByParam,
+      productsQueryKey,
+      lang,
+      t
+    ]
+  )
 
   useEffect(() => {
     void fetchProducts()
@@ -294,7 +396,17 @@ export default function HomePage() {
             </button>
           )}
         </div>
-        {brandGroups.length === 0 ? (
+        {isMetaLoading && brandGroups.length === 0 ? (
+          <div className="skeleton-calm space-y-1.5">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="flex h-9 items-center gap-2.5 rounded-xl px-2.5 py-2">
+                <div className="h-4 w-4 shrink-0 rounded bg-stone-200/80" />
+                <div className="h-5 w-5 shrink-0 rounded bg-stone-100" />
+                <div className="h-3.5 flex-1 rounded bg-stone-100" />
+              </div>
+            ))}
+          </div>
+        ) : brandGroups.length === 0 ? (
           <p className="text-xs text-stone-400">{t('home.brandsEmpty')}</p>
         ) : (
           <div className="space-y-1.5">
@@ -438,7 +550,7 @@ export default function HomePage() {
       </section>
 
       {/* Categories Strip */}
-      {categories.length > 0 && (
+      {(isMetaLoading || categories.length > 0) && (
         <section
           aria-label={t('home.categoriesAria')}
           className="rounded-2xl border border-stone-200/80 bg-white p-4"
@@ -455,44 +567,57 @@ export default function HomePage() {
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={clearCategories}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition ${
-                selectedCategories.length === 0
-                  ? 'border-orange-500 bg-orange-50 text-orange-700'
-                  : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:border-stone-300 hover:bg-white'
-              }`}
-            >
-              <span>{t('common.all')}</span>
-            </button>
-            {categories.map((cat) => {
-              const active = selectedCategories.includes(cat.id)
-              const catName = getLocalizedName(cat.name, cat.categoryTranslations, lang)
-              return (
+          <div className="flex min-h-[54px] items-start gap-2.5 overflow-x-auto pb-1">
+            {isMetaLoading && categories.length === 0 ? (
+              <div className="skeleton-calm flex items-start gap-2.5">
+                {['w-20', 'w-36', 'w-32', 'w-44', 'w-40', 'w-44'].map((widthClass, i) => (
+                  <div
+                    key={i}
+                    className={`h-[42px] shrink-0 rounded-xl border border-stone-200/80 bg-stone-100 ${widthClass}`}
+                  />
+                ))}
+              </div>
+            ) : (
+              <>
                 <button
-                  key={cat.id}
                   type="button"
-                  onClick={() => toggleCategory(cat.id)}
-                  className={`inline-flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-1.5 text-sm font-medium transition ${
-                    active
-                      ? 'border-orange-500 bg-orange-50 font-semibold text-orange-700 shadow-xs'
-                      : 'border-stone-200 bg-white text-stone-700 hover:border-orange-300 hover:bg-orange-50/30'
+                  onClick={clearCategories}
+                  className={`inline-flex h-[42px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition ${
+                    selectedCategories.length === 0
+                      ? 'border-orange-500 bg-orange-50 text-orange-700'
+                      : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:border-stone-300 hover:bg-white'
                   }`}
                 >
-                  <ProductImage
-                    src={cat.logo}
-                    alt={catName}
-                    seed={cat.id + 10}
-                    compact
-                    className="h-7 w-7 shrink-0"
-                    roundedClass="rounded-lg"
-                  />
-                  <span className="whitespace-nowrap">{catName}</span>
+                  <span>{t('common.all')}</span>
                 </button>
-              )
-            })}
+                {categories.map((cat) => {
+                  const active = selectedCategories.includes(cat.id)
+                  const catName = getLocalizedName(cat.name, cat.categoryTranslations, lang)
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => toggleCategory(cat.id)}
+                      className={`inline-flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-1.5 text-sm font-medium transition ${
+                        active
+                          ? 'border-orange-500 bg-orange-50 font-semibold text-orange-700 shadow-xs'
+                          : 'border-stone-200 bg-white text-stone-700 hover:border-orange-300 hover:bg-orange-50/30'
+                      }`}
+                    >
+                      <ProductImage
+                        src={cat.logo}
+                        alt={catName}
+                        seed={cat.id + 10}
+                        compact
+                        className="h-7 w-7 shrink-0"
+                        roundedClass="rounded-lg"
+                      />
+                      <span className="whitespace-nowrap">{catName}</span>
+                    </button>
+                  )
+                })}
+              </>
+            )}
           </div>
         </section>
       )}
@@ -521,8 +646,12 @@ export default function HomePage() {
                 <SlidersHorizontal className="h-3.5 w-3.5 text-orange-600" />
                 {t('home.filtersShort')}
               </button>
-              <p className="text-sm text-stone-600">
-                {isLoading ? (
+              <p
+                className={`min-w-[160px] text-sm text-stone-600 transition-opacity ${
+                  isLoading && products.length > 0 ? 'opacity-60' : ''
+                }`}
+              >
+                {isLoading && products.length === 0 ? (
                   t('home.loadingProducts')
                 ) : (
                   <>
@@ -676,7 +805,7 @@ export default function HomePage() {
               <p className="text-sm font-medium text-red-700">{error}</p>
               <button
                 type="button"
-                onClick={() => void fetchProducts()}
+                onClick={() => void fetchProducts(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-700"
               >
                 <RefreshCw className="h-4 w-4" />
@@ -686,17 +815,36 @@ export default function HomePage() {
           )}
 
           {/* Loading skeletons */}
-          {isLoading && !error && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, i) => (
+          {isLoading && !error && products.length === 0 && (
+            <div className="skeleton-calm grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {Array.from({ length: PAGE_LIMIT }).map((_, i) => (
                 <div
                   key={i}
-                  className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white p-3"
+                  className="flex flex-col overflow-hidden rounded-2xl border border-stone-200/80 bg-white"
                 >
-                  <div className="aspect-square animate-pulse rounded-xl bg-stone-100" />
-                  <div className="mt-3 h-4 w-4/5 animate-pulse rounded bg-stone-100" />
-                  <div className="mt-2 h-4 w-2/5 animate-pulse rounded bg-stone-100" />
-                  <div className="mt-3 h-5 w-1/2 animate-pulse rounded bg-orange-50" />
+                  <div className="aspect-square bg-stone-100" />
+                  <div className="flex flex-1 flex-col p-3.5">
+                    <div className="min-h-[2.45rem] space-y-1.5 pt-0.5">
+                      <div className="h-3.5 w-11/12 rounded bg-stone-100" />
+                      <div className="h-3.5 w-3/5 rounded bg-stone-100" />
+                    </div>
+                    <div className="mt-1.5 flex min-h-[1.375rem] gap-1">
+                      <div className="h-5 w-14 rounded-md bg-stone-100" />
+                      <div className="h-5 w-12 rounded-md bg-stone-100" />
+                    </div>
+                    <div className="mt-auto pt-3">
+                      <div className="flex flex-col gap-0.5">
+                        <div className="h-5 w-3/5 rounded bg-orange-100/70" />
+                        <div className="min-h-4 pt-0.5">
+                          <div className="h-3 w-2/5 rounded bg-stone-100" />
+                        </div>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between border-t border-stone-100 pt-2">
+                        <div className="h-3.5 w-16 rounded bg-stone-100" />
+                        <div className="h-3.5 w-14 rounded bg-stone-100" />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -724,10 +872,14 @@ export default function HomePage() {
           )}
 
           {/* Product Grid */}
-          {!isLoading && !error && products.length > 0 && (
+          {!error && products.length > 0 && (
             <>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {products.map((product) => {
+              <div
+                className={`grid grid-cols-1 gap-4 transition-opacity duration-150 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${
+                  isLoading ? 'pointer-events-none opacity-60' : ''
+                }`}
+              >
+                {products.map((product, index) => {
                   const displayName = getLocalizedProductName(
                     product.name,
                     product.productTranslations,
@@ -747,6 +899,7 @@ export default function HomePage() {
                           src={product.images?.[0]}
                           alt={displayName}
                           seed={product.id}
+                          loading={index < 4 ? 'eager' : 'lazy'}
                           className="h-full w-full transition duration-300 group-hover:scale-105"
                         />
                         {discount !== null && (
@@ -762,11 +915,11 @@ export default function HomePage() {
                       </div>
 
                       <div className="flex flex-1 flex-col p-3.5">
-                        <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-stone-900 transition group-hover:text-orange-600">
+                        <h3 className="line-clamp-2 min-h-[2.45rem] text-sm font-semibold leading-snug text-stone-900 transition group-hover:text-orange-600">
                           {displayName}
                         </h3>
 
-                        <div className="mt-1.5 flex flex-wrap gap-1">
+                        <div className="mt-1.5 flex min-h-[1.375rem] flex-wrap gap-1">
                           {product.variants.slice(0, 2).map((v) => (
                             <span
                               key={v.value}
@@ -778,20 +931,24 @@ export default function HomePage() {
                         </div>
 
                         <div className="mt-auto pt-3">
-                          <div className="flex items-baseline gap-2">
-                            <span className="text-base font-extrabold text-orange-600">
+                          <div className="flex flex-col gap-0.5">
+                            <span className="whitespace-nowrap text-[15px] font-extrabold leading-tight tracking-tight text-orange-600 tabular-nums sm:text-base">
                               {formatCurrency(product.basePrice, lang)}
                             </span>
-                            {discount !== null && (
-                              <span className="text-xs text-stone-400 line-through">
-                                {formatCurrency(product.virtualPrice, lang)}
-                              </span>
-                            )}
+                            <div className="min-h-4">
+                              {discount !== null && (
+                                <span className="block whitespace-nowrap text-xs leading-4 text-stone-400 line-through tabular-nums">
+                                  {formatCurrency(product.virtualPrice, lang)}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-400">
-                            <span>{brandNameById.get(product.brandId) ?? t('common.official')}</span>
+                          <div className="mt-2 flex items-center justify-between gap-2 border-t border-stone-100 pt-2 text-[11px] text-stone-400">
+                            <span className="truncate">
+                              {brandNameById.get(product.brandId) ?? t('common.official')}
+                            </span>
                             {optionCount > 0 && (
-                              <span>{t('home.optionsBadge', { count: optionCount })}</span>
+                              <span className="shrink-0">{t('home.optionsBadge', { count: optionCount })}</span>
                             )}
                           </div>
                         </div>

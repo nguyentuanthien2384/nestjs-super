@@ -60,14 +60,15 @@ export class ProductRepo {
         OR: [{ publishedAt: null }, { publishedAt: { gt: new Date() } }],
       }
     }
-    if (name) {
+    const trimmedName = name?.trim()
+    if (trimmedName) {
       where.AND = [
         ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
         {
           OR: [
             {
               name: {
-                contains: name,
+                contains: trimmedName,
                 mode: 'insensitive',
               },
             },
@@ -76,9 +77,61 @@ export class ProductRepo {
                 some: {
                   deletedAt: null,
                   name: {
-                    contains: name,
+                    contains: trimmedName,
                     mode: 'insensitive',
                   },
+                },
+              },
+            },
+            {
+              brand: {
+                is: {
+                  deletedAt: null,
+                  OR: [
+                    {
+                      name: {
+                        contains: trimmedName,
+                        mode: 'insensitive',
+                      },
+                    },
+                    {
+                      brandTranslations: {
+                        some: {
+                          deletedAt: null,
+                          name: {
+                            contains: trimmedName,
+                            mode: 'insensitive',
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              categories: {
+                some: {
+                  deletedAt: null,
+                  OR: [
+                    {
+                      name: {
+                        contains: trimmedName,
+                        mode: 'insensitive',
+                      },
+                    },
+                    {
+                      categoryTranslations: {
+                        some: {
+                          deletedAt: null,
+                          name: {
+                            contains: trimmedName,
+                            mode: 'insensitive',
+                          },
+                        },
+                      },
+                    },
+                  ],
                 },
               },
             },

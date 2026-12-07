@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
   ChevronDown,
@@ -19,6 +19,8 @@ import { useCart } from '../contexts/CartContext'
 import { useToast } from '../contexts/ToastContext'
 import { getInitials, getValidImageUrl } from '../lib/format'
 import { useI18n } from '../lib/i18n'
+import { getOrderManagementAccess } from '../lib/orderManagement'
+import SearchModal from './SearchModal'
 
 export default function Layout() {
   const { user, isAuthenticated, logout } = useAuth()
@@ -29,22 +31,35 @@ export default function Layout() {
   const location = useLocation()
   const [searchParams] = useSearchParams()
 
-  const [query, setQuery] = useState(() => (location.pathname === '/' ? searchParams.get('name') ?? '' : ''))
+  const [searchOpen, setSearchOpen] = useState(false)
+  const closeSearch = useCallback(() => setSearchOpen(false), [])
   const [menuOpen, setMenuOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [avatarFailed, setAvatarFailed] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (location.pathname === '/') {
-      setQuery(searchParams.get('name') ?? '')
-    }
-  }, [location.pathname, searchParams])
+  const activeQuery = location.pathname === '/' ? (searchParams.get('name') ?? '') : ''
+  const isAppleDevice =
+    typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent)
+  const shortcutLabel = isAppleDevice ? '⌘K' : 'Ctrl K'
 
   useEffect(() => {
     setMenuOpen(false)
     setMobileOpen(false)
+    setSearchOpen(false)
   }, [location.pathname, location.search])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearchOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   useEffect(() => {
     setAvatarFailed(false)
@@ -60,14 +75,6 @@ export default function Layout() {
     return () => document.removeEventListener('mousedown', onClickOutside)
   }, [])
 
-  const handleSearch = (e: FormEvent) => {
-    e.preventDefault()
-    const trimmed = query.trim()
-    const next = new URLSearchParams()
-    if (trimmed) next.set('name', trimmed)
-    navigate(trimmed ? `/?${next.toString()}` : '/')
-  }
-
   const handleLogout = async () => {
     setMenuOpen(false)
     await logout()
@@ -81,6 +88,7 @@ export default function Layout() {
     user &&
       (user.role.name === 'ADMIN' ||
         user.role.name === 'SELLER' ||
+        getOrderManagementAccess(user.role.permissions).list ||
         user.role.permissions.some((p) =>
           ['/manage-product', '/brands', '/categories', '/users', '/roles', '/permissions', '/languages'].some((prefix) =>
             p.path.startsWith(prefix)
@@ -105,7 +113,7 @@ export default function Layout() {
             </div>
             <div className="leading-tight">
               <span className="block text-base font-extrabold tracking-tight text-stone-900">
-                Duoc <span className="text-orange-600">Ecom</span>
+                Nopiko <span className="text-orange-600">Ecom</span>
               </span>
               <span className="hidden text-[10px] font-medium uppercase tracking-wider text-stone-400 sm:block">
                 {t('brand.tagline')}
@@ -113,43 +121,50 @@ export default function Layout() {
             </div>
           </Link>
 
-          {/* Search bar (desktop / tablet) */}
-          <form onSubmit={handleSearch} className="hidden flex-1 max-w-xl md:flex">
-            <div className="relative flex w-full items-center">
+          {/* Search bar trigger (desktop / tablet) */}
+          <div className="relative hidden flex-1 max-w-xl items-center md:flex">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={t('search.openTriggerAria')}
+              className={`flex h-10 w-full items-center rounded-xl border border-stone-200 bg-stone-50/80 pl-10 text-left text-sm transition hover:border-orange-300 hover:bg-white focus:outline-none focus-visible:border-orange-500 focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-orange-500/15 ${
+                activeQuery ? 'pr-32' : 'pr-36'
+              }`}
+            >
               <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-stone-400" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t('nav.searchPlaceholder')}
-                className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50/80 pl-10 pr-22 text-sm text-stone-900 placeholder:text-stone-400 transition focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
-              />
-              {query && (
+              <span className={`truncate ${activeQuery ? 'font-medium text-stone-900' : 'text-stone-400'}`}>
+                {activeQuery || t('nav.searchPlaceholder')}
+              </span>
+            </button>
+            <div className="absolute right-1.5 flex items-center gap-1.5">
+              {activeQuery ? (
                 <button
                   type="button"
                   onClick={() => {
-                    setQuery('')
-                    if (location.pathname === '/' && searchParams.has('name')) {
-                      const next = new URLSearchParams(searchParams)
-                      next.delete('name')
-                      next.delete('page')
-                      navigate(next.toString() ? `/?${next.toString()}` : '/')
-                    }
+                    const next = new URLSearchParams(searchParams)
+                    next.delete('name')
+                    next.delete('page')
+                    navigate(next.toString() ? `/?${next.toString()}` : '/')
                   }}
                   aria-label={t('nav.clearSearch')}
-                  className="absolute right-16 rounded-md p-1 text-stone-400 hover:text-stone-700"
+                  className="rounded-md p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
+              ) : (
+                <kbd className="pointer-events-none hidden rounded-md border border-stone-200 bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium text-stone-400 shadow-[0_1px_0_rgba(0,0,0,0.03)] lg:inline-flex">
+                  {shortcutLabel}
+                </kbd>
               )}
               <button
-                type="submit"
-                className="absolute right-1.5 h-7.5 rounded-lg bg-orange-600 px-3 text-xs font-semibold text-white transition hover:bg-orange-700"
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                className="h-7.5 rounded-lg bg-orange-600 px-3 text-xs font-semibold text-white transition hover:bg-orange-700"
               >
                 {t('nav.searchBtn')}
               </button>
             </div>
-          </form>
+          </div>
 
           {/* Desktop nav links */}
           <nav className="hidden items-center gap-1 lg:flex">
@@ -168,6 +183,16 @@ export default function Layout() {
 
           {/* Right controls */}
           <div className="ml-auto flex items-center gap-2">
+            {/* Mobile Search Trigger */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={t('search.openTriggerAria')}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-700 transition hover:border-orange-300 hover:bg-orange-50/60 hover:text-orange-600 md:hidden"
+            >
+              <Search className="h-4.5 w-4.5" />
+            </button>
+
             {/* Language Toggle */}
             <button
               type="button"
@@ -314,24 +339,19 @@ export default function Layout() {
         {/* Mobile dropdown drawer */}
         {mobileOpen && (
           <div className="border-t border-stone-100 bg-white px-4 pb-4 pt-3 lg:hidden">
-            <form onSubmit={handleSearch} className="mb-3 flex gap-2 md:hidden">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t('nav.searchMobilePlaceholder')}
-                  className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3 text-sm focus:border-orange-500 focus:bg-white focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                className="h-10 rounded-xl bg-orange-600 px-4 text-sm font-semibold text-white"
-              >
-                {t('nav.searchBtn')}
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false)
+                setSearchOpen(true)
+              }}
+              className="mb-3 flex h-10 w-full items-center gap-2.5 rounded-xl border border-stone-200 bg-stone-50 px-3 text-left text-sm transition hover:border-orange-300 hover:bg-white md:hidden"
+            >
+              <Search className="h-4 w-4 shrink-0 text-stone-400" />
+              <span className={`truncate ${activeQuery ? 'font-medium text-stone-900' : 'text-stone-400'}`}>
+                {activeQuery || t('nav.searchMobilePlaceholder')}
+              </span>
+            </button>
             <nav className="flex flex-col gap-1">
               <NavLink to="/" end className={navLinkClass}>
                 {t('nav.home')}
@@ -386,7 +406,7 @@ export default function Layout() {
               <ShoppingBag className="h-4 w-4" />
             </div>
             <div>
-              <p className="text-sm font-bold text-stone-900">Duoc Ecom</p>
+              <p className="text-sm font-bold text-stone-900">Nopiko Ecom</p>
               <p className="text-xs text-stone-500">{t('brand.footerDesc')}</p>
             </div>
           </div>
@@ -411,6 +431,12 @@ export default function Layout() {
           </div>
         </div>
       </footer>
+
+      <SearchModal
+        isOpen={searchOpen}
+        initialQuery={activeQuery}
+        onClose={closeSearch}
+      />
     </div>
   )
 }

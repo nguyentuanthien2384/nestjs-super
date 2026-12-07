@@ -8,3 +8,12 @@ export const OrderStatus = {
 } as const
 
 export type OrderStatusType = (typeof OrderStatus)[keyof typeof OrderStatus]
+
+export const ALLOWED_ORDER_STATUS_TRANSITIONS: Record<OrderStatusType, readonly OrderStatusType[]> = {
+  PENDING_PAYMENT: ['CANCELLED'],
+  PENDING_PICKUP: ['PENDING_DELIVERY', 'CANCELLED'],
+  PENDING_DELIVERY: ['DELIVERED', 'RETURNED'],
+  DELIVERED: ['RETURNED'],
+  RETURNED: [],
+  CANCELLED: [],
+}

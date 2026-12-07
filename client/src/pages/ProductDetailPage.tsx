@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   ArrowLeft,
   Check,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import Pagination from '../components/Pagination'
 import ProductImage from '../components/ProductImage'
+import RelatedProducts from '../components/RelatedProducts'
 import StarRating from '../components/StarRating'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
@@ -52,7 +53,14 @@ function findOptionsForSkuValue(variants: Variant[], skuValue: string): string[]
 
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>()
+  return <ProductDetailView key={productId} productId={Number(productId)} />
+}
+
+function ProductDetailView({ productId: numericId }: { productId: number }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
+  const requestedSkuId = Number(searchParams.get('sku'))
   const { user, isAuthenticated } = useAuth()
   const { lang, t } = useI18n()
   const { addToCart } = useCart()
@@ -85,8 +93,6 @@ export default function ProductDetailPage() {
   const [editMedias, setEditMedias] = useState<Array<{ url: string; type: MediaType }>>([])
   const [savingReview, setSavingReview] = useState(false)
 
-  const numericId = Number(productId)
-
   const loadProduct = useCallback(async () => {
     const reqId = ++productReqIdRef.current
     if (!Number.isInteger(numericId) || numericId <= 0) {
@@ -103,11 +109,11 @@ export default function ProductDetailPage() {
       setProduct(data)
       setQuantity(1)
 
-      // Auto-select first in-stock SKU option combination, else first variant options
-      const inStockSku = data.skus.find((s) => s.stock > 0) ?? data.skus[0]
+      const requestedSku = data.skus.find((sku) => sku.id === requestedSkuId && sku.stock > 0)
+      const initialSku = requestedSku ?? data.skus.find((sku) => sku.stock > 0) ?? data.skus[0]
       if (data.variants.length > 0) {
-        const matchedParts = inStockSku?.value
-          ? findOptionsForSkuValue(data.variants, inStockSku.value)
+        const matchedParts = initialSku?.value
+          ? findOptionsForSkuValue(data.variants, initialSku.value)
           : null
         if (matchedParts && matchedParts.length === data.variants.length) {
           setSelectedOptions(matchedParts)
@@ -128,7 +134,7 @@ export default function ProductDetailPage() {
         setIsLoading(false)
       }
     }
-  }, [numericId, lang, t])
+  }, [numericId, requestedSkuId, lang, t])
 
   const loadReviews = useCallback(async () => {
     if (!Number.isInteger(numericId) || numericId <= 0) return
@@ -151,6 +157,10 @@ export default function ProductDetailPage() {
     setReviewPage(1)
     void loadProduct()
   }, [loadProduct])
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [numericId, requestedSkuId])
 
   useEffect(() => {
     void loadReviews()
@@ -285,7 +295,7 @@ export default function ProductDetailPage() {
     if (!product) return
     if (!isAuthenticated) {
       toast.info(t('product.loginToCart'))
-      navigate(`/login?redirect=${encodeURIComponent(`/products/${product.id}`)}`)
+      navigate(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`)
       return
     }
     if (!selectedSku) {
@@ -350,6 +360,8 @@ export default function ProductDetailPage() {
   const discount = getDiscountPercent(product.basePrice, product.virtualPrice)
   const firstCategory = product.categories[0]
   const totalStock = product.skus.reduce((sum, s) => sum + s.stock, 0)
+  const requestedSkuUnavailable = Number.isSafeInteger(requestedSkuId) && requestedSkuId > 0 &&
+    !product.skus.some((sku) => sku.id === requestedSkuId && sku.stock > 0)
 
   return (
     <div className="space-y-6">
@@ -454,6 +466,12 @@ export default function ProductDetailPage() {
             </div>
           </div>
 
+          {requestedSkuUnavailable && (
+            <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {t('product.reorderVariantUnavailable')}
+            </p>
+          )}
+
           {/* Price Panel */}
           <div className="rounded-2xl bg-gradient-to-r from-orange-50/90 to-amber-50/50 p-4 ring-1 ring-orange-200/60">
             {selectedSku ? (
@@ -520,6 +538,7 @@ export default function ProductDetailPage() {
                         <button
                           key={option}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => handleSelectOption(vIdx, option)}
                           className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
                             isSelected
@@ -819,6 +838,8 @@ export default function ProductDetailPage() {
           </>
         )}
       </section>
+
+      {firstCategory && <RelatedProducts productId={product.id} categoryId={firstCategory.id} />}
 
       {/* Edit Review Modal */}
       {editingReview && (

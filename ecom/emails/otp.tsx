@@ -1,12 +1,10 @@
-import { Body, Button, Container, Head, Heading, Html, Img, Link, Section, Text } from '@react-email/components'
+import { Body, Button, Container, Head, Heading, Html, Link, Section, Text } from '@react-email/components'
 import * as React from 'react'
 
 interface OTPEmailProps {
   otpCode: string
   title: string
 }
-
-const logoUrl = 'https://duthanhduoc.com/_next/image?url=%2Fimg%2Fme.jpg&w=1080&q=75'
 
 export const OTPEmail = ({ otpCode, title }: OTPEmailProps) => (
   <Html>
@@ -15,7 +13,9 @@ export const OTPEmail = ({ otpCode, title }: OTPEmailProps) => (
     </Head>
     <Body style={main}>
       <Container style={container}>
-        <Img src={logoUrl} width="212" height="88" alt="Logo" style={logo} />
+        <Section style={brandBadgeContainer}>
+          <Text style={brandBadgeText}>Nopiko Ecom</Text>
+        </Section>
         <Text style={tertiary}>Mã xác thực OTP</Text>
         <Heading style={secondary}>Hãy nhập mã xác thực OTP sau vào website</Heading>
         <Section style={codeContainer}>
@@ -23,7 +23,7 @@ export const OTPEmail = ({ otpCode, title }: OTPEmailProps) => (
         </Section>
         <Text style={paragraph}>Nếu bạn không chủ động thực hiện hành động này, xin hãy bỏ qua email?</Text>
       </Container>
-      <Text style={footer}>From Được Edu with ❤️.</Text>
+      <Text style={footer}>From Nopiko Ecom with ❤️.</Text>
     </Body>
   </Html>
 )
@@ -51,11 +51,23 @@ const container = {
   padding: '68px 0 130px',
 }
 
-const logo = {
+const brandBadgeContainer = {
+  backgroundColor: '#ea580c',
+  borderRadius: '9999px',
   margin: '0 auto',
-  width: '70px',
-  height: '70px',
-  borderRadius: '100%',
+  padding: '8px 18px',
+  width: 'fit-content',
+}
+
+const brandBadgeText = {
+  color: '#ffffff',
+  fontSize: '14px',
+  fontWeight: 800,
+  fontFamily: 'HelveticaNeue-Bold,Helvetica,Arial,sans-serif',
+  letterSpacing: '0.2px',
+  lineHeight: '20px',
+  margin: '0',
+  textAlign: 'center' as const,
 }
 
 const tertiary = {

@@ -1,7 +1,11 @@
 import { ForbiddenException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { ManageOrderService } from 'src/routes/order/manage-order.service'
-import { InvalidOrderStatusTransitionException, OrderNotFoundException } from 'src/routes/order/order.error'
+import {
+  InvalidOrderStatusTransitionException,
+  OrderNotFoundException,
+  OrderStatusChangedException,
+} from 'src/routes/order/order.error'
 import { OrderProducer } from 'src/routes/order/order.producer'
 import { OrderRepo } from 'src/routes/order/order.repo'
 import { OrderStatus } from 'src/shared/constants/order.constant'
@@ -156,6 +160,26 @@ describe('ManageOrderService & OrderRepo.updateStatus', () => {
         updatedById: 2,
       })
       expect(step2.status).toBe(OrderStatus.DELIVERED)
+    })
+
+    it('rejects a concurrent status change before restoring stock', async () => {
+      mockTx.order.findUnique.mockResolvedValueOnce({
+        id: 1,
+        status: OrderStatus.PENDING_DELIVERY,
+        paymentId: 10,
+        items: [{ skuId: 77, quantity: 3 }],
+      })
+      mockTx.order.updateMany.mockResolvedValueOnce({ count: 0 })
+
+      await expect(
+        repo.updateStatus({
+          orderId: 1,
+          status: OrderStatus.RETURNED,
+          expectedStatus: OrderStatus.PENDING_DELIVERY,
+          updatedById: 2,
+        }),
+      ).rejects.toBe(OrderStatusChangedException)
+      expect(mockTx.sKU.updateMany).not.toHaveBeenCalled()
     })
 
     it('restores SKU stock on RETURNED or CANCELLED', async () => {

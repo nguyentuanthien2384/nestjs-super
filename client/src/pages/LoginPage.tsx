@@ -140,7 +140,7 @@ export default function LoginPage() {
             {t('auth.loginTitle')}
           </h1>
           <p className="mt-1 text-sm text-stone-500">
-            {t('auth.welcomeBack')} <strong className="text-stone-700">Duoc Ecom</strong>
+            {t('auth.welcomeBack')} <strong className="text-stone-700">Nopiko Ecom</strong>
           </p>
         </div>
 

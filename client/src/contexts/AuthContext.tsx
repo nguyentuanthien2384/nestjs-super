@@ -32,7 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = lang
-    document.title = lang === 'en' ? 'Duoc Ecom — Online Shopping' : 'Duoc Ecom — Mua sắm trực tuyến'
+    document.title = lang === 'en' ? 'Nopiko Ecom — Online Shopping' : 'Nopiko Ecom — Mua sắm trực tuyến'
   }, [lang])
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {

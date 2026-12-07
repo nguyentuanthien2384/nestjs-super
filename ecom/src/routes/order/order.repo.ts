@@ -6,6 +6,7 @@ import {
   InvalidOrderStatusTransitionException,
   NotFoundCartItemException,
   OrderNotFoundException,
+  OrderStatusChangedException,
   OutOfStockSKUException,
   ProductNotFoundException,
   SKUNotBelongToShopException,
@@ -20,7 +21,7 @@ import {
   GetOrderListResType,
   UpdateOrderStatusResType,
 } from 'src/routes/order/order.model'
-import { OrderStatusType } from 'src/shared/constants/order.constant'
+import { ALLOWED_ORDER_STATUS_TRANSITIONS, OrderStatusType } from 'src/shared/constants/order.constant'
 import { OrderProducer } from 'src/routes/order/order.producer'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { SerializeAll } from 'src/shared/constants/serialize.decorator'
@@ -28,15 +29,6 @@ import { VersionConflictException } from 'src/shared/error'
 import { isNotFoundPrismaError } from 'src/shared/helpers'
 import { redlock } from 'src/shared/redis'
 import { PrismaService } from 'src/shared/services/prisma.service'
-
-const ALLOWED_ORDER_STATUS_TRANSITIONS: Record<OrderStatusType, OrderStatusType[]> = {
-  PENDING_PAYMENT: ['CANCELLED'],
-  PENDING_PICKUP: ['PENDING_DELIVERY', 'CANCELLED'],
-  PENDING_DELIVERY: ['DELIVERED', 'RETURNED'],
-  DELIVERED: ['RETURNED'],
-  RETURNED: [],
-  CANCELLED: [],
-}
 
 @Injectable()
 @SerializeAll()
@@ -442,10 +434,12 @@ export class OrderRepo {
   async updateStatus({
     orderId,
     status,
+    expectedStatus,
     updatedById,
   }: {
     orderId: number
     status: OrderStatusType
+    expectedStatus?: OrderStatusType
     updatedById: number
   }): Promise<UpdateOrderStatusResType> {
     const { updatedOrder, shouldRemoveCancelJob, paymentId } = await this.prismaService.$transaction(async (tx) => {
@@ -462,8 +456,11 @@ export class OrderRepo {
         throw OrderNotFoundException
       }
 
-      const currentStatus = order.status as OrderStatusType
-      const allowedNextStatuses = ALLOWED_ORDER_STATUS_TRANSITIONS[currentStatus] ?? []
+      const currentStatus = order.status
+      if (expectedStatus !== undefined && currentStatus !== expectedStatus) {
+        throw OrderStatusChangedException
+      }
+      const allowedNextStatuses = ALLOWED_ORDER_STATUS_TRANSITIONS[currentStatus]
       if (!allowedNextStatuses.includes(status)) {
         throw InvalidOrderStatusTransitionException
       }
@@ -480,7 +477,7 @@ export class OrderRepo {
         },
       })
       if (count === 0) {
-        throw InvalidOrderStatusTransitionException
+        throw expectedStatus === undefined ? InvalidOrderStatusTransitionException : OrderStatusChangedException
       }
 
       if (status === OrderStatus.CANCELLED || status === OrderStatus.RETURNED) {

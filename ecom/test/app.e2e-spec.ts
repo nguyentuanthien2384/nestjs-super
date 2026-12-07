@@ -343,6 +343,21 @@ describe('E-commerce API (e2e)', () => {
         .set('Authorization', `Bearer ${clientAccessToken}`)
         .expect(200)
       expect(orderAfterPayment.body.status).toBe(OrderStatus.PENDING_PICKUP)
+      expect(orderAfterPayment.body).not.toHaveProperty('nextStatuses')
+
+      const managementDetail = await request(app.getHttpServer())
+        .get(`/manage-order/orders/${firstOrderId}`)
+        .set('Authorization', `Bearer ${sellerAccessToken}`)
+        .expect(200)
+      expect(managementDetail.body.nextStatuses).toEqual([OrderStatus.PENDING_DELIVERY, OrderStatus.CANCELLED])
+
+      // A cancellation prepared before payment must not apply to the paid order.
+      const staleCancellation = await request(app.getHttpServer())
+        .put(`/manage-order/orders/${firstOrderId}/status`)
+        .set('Authorization', `Bearer ${sellerAccessToken}`)
+        .send({ status: OrderStatus.CANCELLED, expectedStatus: OrderStatus.PENDING_PAYMENT })
+        .expect(409)
+      expect(staleCancellation.body.message).toBe('Error.OrderStatusChanged')
 
       // 5. Invalid transition PENDING_PICKUP -> DELIVERED fails
       await request(app.getHttpServer())
@@ -355,7 +370,7 @@ describe('E-commerce API (e2e)', () => {
       const pickupToDelivery = await request(app.getHttpServer())
         .put(`/manage-order/orders/${firstOrderId}/status`)
         .set('Authorization', `Bearer ${sellerAccessToken}`)
-        .send({ status: OrderStatus.PENDING_DELIVERY })
+        .send({ status: OrderStatus.PENDING_DELIVERY, expectedStatus: OrderStatus.PENDING_PICKUP })
         .expect(200)
       expect(pickupToDelivery.body.status).toBe(OrderStatus.PENDING_DELIVERY)
 

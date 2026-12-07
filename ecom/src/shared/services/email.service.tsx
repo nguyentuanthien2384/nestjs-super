@@ -13,7 +13,7 @@ export class EmailService {
   async sendOTP(payload: { email: string; code: string }) {
     const subject = 'Mã OTP'
     return this.resend.emails.send({
-      from: envConfig.EMAIL_FROM || 'Nest.js Ecommerce <no-reply@duoc.id.vn>',
+      from: envConfig.EMAIL_FROM || 'Nopiko Ecom <no-reply@nopiko.id.vn>',
       to: [payload.email],
       subject,
       react: <OTPEmail otpCode={payload.code} title={subject} />,

@@ -4,6 +4,7 @@ import {
   CancelOrderResSchema,
   CreateOrderBodySchema,
   CreateOrderResSchema,
+  GetManageOrderDetailResSchema,
   GetManageOrderListQuerySchema,
   GetOrderDetailResSchema,
   GetOrderListQuerySchema,
@@ -18,6 +19,8 @@ export class GetOrderListResDTO extends createZodDto(GetOrderListResSchema) {}
 export class GetOrderListQueryDTO extends createZodDto(GetOrderListQuerySchema) {}
 
 export class GetManageOrderListQueryDTO extends createZodDto(GetManageOrderListQuerySchema) {}
+
+export class GetManageOrderDetailResDTO extends createZodDto(GetManageOrderDetailResSchema) {}
 
 export class GetOrderDetailResDTO extends createZodDto(GetOrderDetailResSchema) {}
 

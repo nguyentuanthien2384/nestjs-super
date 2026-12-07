@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Loader2,
   Package,
+  PackageCheck,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -18,15 +19,18 @@ import {
 import BrandsAdminTab from '../components/admin/BrandsAdminTab'
 import CategoriesAdminTab from '../components/admin/CategoriesAdminTab'
 import LanguagesAdminTab from '../components/admin/LanguagesAdminTab'
+import OrdersAdminTab from '../components/admin/OrdersAdminTab'
 import PermissionsAdminTab from '../components/admin/PermissionsAdminTab'
 import ProductsAdminTab from '../components/admin/ProductsAdminTab'
 import RolesAdminTab from '../components/admin/RolesAdminTab'
 import UsersAdminTab from '../components/admin/UsersAdminTab'
 import { useAuth } from '../contexts/AuthContext'
 import { useI18n, type TranslationKey } from '../lib/i18n'
+import { getOrderManagementAccess, MANAGE_ORDERS_PATH } from '../lib/orderManagement'
 
 type AdminTabKey =
   | 'products'
+  | 'orders'
   | 'brands'
   | 'categories'
   | 'users'
@@ -43,6 +47,7 @@ interface TabDef {
 
 const ALL_TABS: TabDef[] = [
   { key: 'products', labelKey: 'admin.tabProducts', pathPrefix: '/manage-product', icon: Package },
+  { key: 'orders', labelKey: 'admin.tabOrders', pathPrefix: MANAGE_ORDERS_PATH, icon: PackageCheck },
   { key: 'brands', labelKey: 'admin.tabBrands', pathPrefix: '/brands', icon: Tag },
   { key: 'categories', labelKey: 'admin.tabCategories', pathPrefix: '/categories', icon: FolderTree },
   { key: 'users', labelKey: 'admin.tabUsers', pathPrefix: '/users', icon: Users },
@@ -55,15 +60,17 @@ export default function AdminPage() {
   const { user, isAuthenticated, isLoading, refreshProfile } = useAuth()
   const { t } = useI18n()
   const [searchParams, setSearchParams] = useSearchParams()
+  const orderAccess = getOrderManagementAccess(user?.role.permissions ?? [])
 
   const visibleTabs = useMemo(() => {
     if (!user) return []
-    if (user.role.name === 'ADMIN') return ALL_TABS
     return ALL_TABS.filter((tab) => {
+      if (tab.key === 'orders') return orderAccess.list
+      if (user.role.name === 'ADMIN') return true
       if (tab.key === 'products' && user.role.name === 'SELLER') return true
       return user.role.permissions.some((p) => p.path.startsWith(tab.pathPrefix))
     })
-  }, [user])
+  }, [user, orderAccess.list])
 
   const requestedTab = searchParams.get('tab') as AdminTabKey | null
   const activeTab: AdminTabKey | null = useMemo(() => {
@@ -176,6 +183,9 @@ export default function AdminPage() {
       {/* Tab Content */}
       <div>
         {activeTab === 'products' && <ProductsAdminTab />}
+        {activeTab === 'orders' && user && (
+          <OrdersAdminTab key={user.id} canViewDetail={orderAccess.detail} canUpdate={orderAccess.update} />
+        )}
         {activeTab === 'brands' && <BrandsAdminTab />}
         {activeTab === 'categories' && <CategoriesAdminTab />}
         {activeTab === 'users' && <UsersAdminTab />}

@@ -44,7 +44,12 @@ import { redis } from 'src/shared/redis'
 const isTestEnv = process.env.NODE_ENV === 'test'
 const isProductionEnv = process.env.NODE_ENV === 'production'
 const shouldLogToFile = envConfig.LOG_TO_FILE ? envConfig.LOG_TO_FILE === 'true' : !isProductionEnv
-const i18nPath = fs.existsSync(path.join(__dirname, 'i18n')) ? path.join(__dirname, 'i18n') : path.resolve('src/i18n/')
+const distI18nPath = path.join(__dirname, 'i18n')
+const srcI18nCandidates = [path.resolve('src/i18n'), path.resolve(__dirname, '../../src/i18n')]
+const i18nPath =
+  (!isProductionEnv ? [...srcI18nCandidates, distI18nPath] : [distI18nPath, ...srcI18nCandidates]).find((candidate) =>
+    fs.existsSync(candidate),
+  ) ?? distI18nPath
 
 @Module({
   imports: [

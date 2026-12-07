@@ -10,6 +10,7 @@ import {
   PackageCheck,
   Phone,
   Plus,
+  RotateCcw,
   Star,
   Trash2,
   User,
@@ -292,6 +293,7 @@ export default function OrdersPage() {
             const meta = getOrderStatusMeta(order.status, lang)
             const orderTotal = order.items.reduce((sum, i) => sum + i.skuPrice * i.quantity, 0)
             const payCode = `DH${order.paymentId}`
+            const canReorder = ['DELIVERED', 'RETURNED', 'CANCELLED'].includes(order.status)
 
             return (
               <article
@@ -366,10 +368,20 @@ export default function OrdersPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-3 sm:justify-end">
+                        <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
                           <span className="text-sm font-bold text-stone-800">
                             {formatCurrency(item.skuPrice * item.quantity, lang)}
                           </span>
+                          {canReorder && item.productId !== null && (
+                            <Link
+                              to={`/products/${item.productId}${item.skuId === null ? '' : `?sku=${item.skuId}`}`}
+                              aria-label={`${t('orders.reorder')} ${displayName}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:text-orange-700"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              {t('orders.reorder')}
+                            </Link>
+                          )}
                           {order.status === 'DELIVERED' && item.productId !== null && (
                             <button
                               type="button"

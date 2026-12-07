@@ -217,6 +217,10 @@ export interface OrderDetail extends OrderSummary {
   receiver: OrderReceiver
 }
 
+export interface ManageOrderDetail extends OrderDetail {
+  nextStatuses: OrderStatus[]
+}
+
 export interface CreateOrderShopPayload {
   shopId: number
   receiver: OrderReceiver

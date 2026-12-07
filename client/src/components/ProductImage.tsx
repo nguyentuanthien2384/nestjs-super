@@ -11,6 +11,7 @@ interface ProductImageProps {
   compact?: boolean
   iconClassName?: string
   roundedClass?: string
+  loading?: 'lazy' | 'eager'
 }
 
 function pickIcon(alt: string) {
@@ -42,7 +43,8 @@ export default function ProductImage({
   className = 'h-full w-full',
   compact = false,
   iconClassName,
-  roundedClass = ''
+  roundedClass = '',
+  loading = 'lazy'
 }: ProductImageProps) {
   const { t } = useI18n()
   const validUrl = getValidImageUrl(src)
@@ -57,7 +59,8 @@ export default function ProductImage({
       <img
         src={validUrl}
         alt={alt}
-        loading="lazy"
+        loading={loading}
+        decoding="async"
         onError={() => setFailed(true)}
         className={`object-cover ${roundedClass} ${className}`}
       />

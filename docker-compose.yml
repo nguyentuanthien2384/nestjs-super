@@ -65,7 +65,7 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-loopback,uniquelocal}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ecom}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379
-      APP_NAME: ${APP_NAME:-Duoc Ecom}
+      APP_NAME: ${APP_NAME:-Nopiko Ecom}
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN in .env}
       EMAIL_FROM: ${EMAIL_FROM:-}
       PAYMENT_API_KEY: ${PAYMENT_API_KEY:?Set PAYMENT_API_KEY in .env}

@@ -41,7 +41,7 @@ interface FileWithPreview {
   previewUrl: string
 }
 
-export default function UploadPage() {
+export default function UploadPage({ embedded = false }: { embedded?: boolean }) {
   const { isAuthenticated } = useAuth()
   const { lang, t } = useI18n()
   const toast = useToast()
@@ -241,14 +241,16 @@ export default function UploadPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-stone-900">
-          <CloudUpload className="h-6 w-6 text-orange-600" />
-          {t('upload.title')}
-        </h1>
-        <p className="mt-1 text-sm text-stone-500">{t('upload.subtitle')}</p>
-      </div>
+    <div className={embedded ? 'max-w-4xl space-y-6' : 'mx-auto max-w-3xl space-y-6'}>
+      {!embedded && (
+        <div>
+          <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-stone-900">
+            <CloudUpload className="h-6 w-6 text-orange-600" />
+            {t('upload.title')}
+          </h1>
+          <p className="mt-1 text-sm text-stone-500">{t('upload.subtitle')}</p>
+        </div>
+      )}
 
       {/* Mode toggle */}
       <div className="grid grid-cols-1 gap-2 rounded-2xl border border-stone-200/80 bg-white p-2 sm:grid-cols-2">

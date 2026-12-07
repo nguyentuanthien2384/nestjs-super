@@ -1,15 +1,24 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Route, Routes } from 'react-router'
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router'
 import './index.css'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import AdminDashboardTab from './components/admin/AdminDashboardTab'
+import AdminLayout from './components/admin/AdminLayout'
+import AdminSectionGuard, { OrdersAdminRoute } from './components/admin/AdminSectionGuard'
+import BrandsAdminTab from './components/admin/BrandsAdminTab'
+import CategoriesAdminTab from './components/admin/CategoriesAdminTab'
+import LanguagesAdminTab from './components/admin/LanguagesAdminTab'
+import PermissionsAdminTab from './components/admin/PermissionsAdminTab'
+import ProductsAdminTab from './components/admin/ProductsAdminTab'
+import RolesAdminTab from './components/admin/RolesAdminTab'
+import UsersAdminTab from './components/admin/UsersAdminTab'
 import { AuthProvider } from './contexts/AuthContext'
 import { CartProvider } from './contexts/CartContext'
 import { RealtimeProvider } from './contexts/RealtimeContext'
 import { ToastProvider } from './contexts/ToastContext'
 import { useI18n } from './lib/i18n'
-import AdminPage from './pages/AdminPage'
 import CartPage from './pages/CartPage'
 import ChatPage from './pages/ChatPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
@@ -82,20 +91,97 @@ createRoot(document.getElementById('root')!).render(
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="admin"
-                    element={
-                      <ProtectedRoute>
-                        <AdminPage />
-                      </ProtectedRoute>
-                    }
-                  />
                   <Route path="upload" element={<UploadPage />} />
                   <Route path="login" element={<LoginPage />} />
                   <Route path="register" element={<RegisterPage />} />
                   <Route path="forgot-password" element={<ForgotPasswordPage />} />
                   <Route path="oauth-google-callback" element={<OauthPage />} />
                   <Route path="*" element={<NotFoundPage />} />
+                </Route>
+
+                {/* Dedicated Admin Portal */}
+                <Route
+                  path="admin"
+                  element={
+                    <ProtectedRoute fullScreen>
+                      <AdminLayout />
+                    </ProtectedRoute>
+                  }
+                >
+                  <Route index element={<AdminDashboardTab />} />
+                  <Route
+                    path="products"
+                    element={
+                      <AdminSectionGuard section="products">
+                        <ProductsAdminTab />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="orders"
+                    element={
+                      <AdminSectionGuard section="orders">
+                        <OrdersAdminRoute />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="brands"
+                    element={
+                      <AdminSectionGuard section="brands">
+                        <BrandsAdminTab />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="categories"
+                    element={
+                      <AdminSectionGuard section="categories">
+                        <CategoriesAdminTab />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="users"
+                    element={
+                      <AdminSectionGuard section="users">
+                        <UsersAdminTab />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="roles"
+                    element={
+                      <AdminSectionGuard section="roles">
+                        <RolesAdminTab />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="permissions"
+                    element={
+                      <AdminSectionGuard section="permissions">
+                        <PermissionsAdminTab />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="languages"
+                    element={
+                      <AdminSectionGuard section="languages">
+                        <LanguagesAdminTab />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route
+                    path="media"
+                    element={
+                      <AdminSectionGuard section="media">
+                        <UploadPage embedded />
+                      </AdminSectionGuard>
+                    }
+                  />
+                  <Route path="*" element={<Navigate to="/admin" replace />} />
                 </Route>
               </Routes>
             </CartProvider>

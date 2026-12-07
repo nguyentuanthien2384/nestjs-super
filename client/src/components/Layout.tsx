@@ -19,9 +19,9 @@ import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import { useRealtime } from '../contexts/RealtimeContext'
 import { useToast } from '../contexts/ToastContext'
+import { canAccessAdmin } from '../lib/adminAccess'
 import { getInitials, getValidImageUrl } from '../lib/format'
 import { useI18n } from '../lib/i18n'
-import { getOrderManagementAccess } from '../lib/orderManagement'
 import SearchModal from './SearchModal'
 
 export default function Layout() {
@@ -87,20 +87,10 @@ export default function Layout() {
 
   const validAvatar = getValidImageUrl(user?.avatar)
 
-  const canManage = Boolean(
-    user &&
-      (user.role.name === 'ADMIN' ||
-        user.role.name === 'SELLER' ||
-        getOrderManagementAccess(user.role.permissions).list ||
-        user.role.permissions.some((p) =>
-          ['/manage-product', '/brands', '/categories', '/users', '/roles', '/permissions', '/languages', '/brand-translations', '/category-translations', '/product-translations'].some((prefix) =>
-            p.path.startsWith(prefix)
-          )
-        ))
-  )
+  const canManage = canAccessAdmin(user)
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+    `whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
       isActive ? 'bg-orange-50 text-orange-700' : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
     }`
 
@@ -178,7 +168,17 @@ export default function Layout() {
               {t('nav.orders')}
             </NavLink>
             {canManage && (
-              <NavLink to="/admin" className={navLinkClass}>
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+                    isActive
+                      ? 'border-orange-300 bg-orange-100 text-orange-800'
+                      : 'border-orange-200 bg-orange-50/80 text-orange-700 hover:bg-orange-100'
+                  }`
+                }
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
                 {t('nav.admin')}
               </NavLink>
             )}

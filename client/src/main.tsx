@@ -25,6 +25,7 @@ import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 import OauthPage from './pages/OauthPage'
+import OrderPaymentPage from './pages/OrderPaymentPage'
 import OrdersPage from './pages/OrdersPage'
 import ProductDetailPage from './pages/ProductDetailPage'
 import ProfilePage from './pages/ProfilePage'
@@ -55,6 +56,14 @@ createRoot(document.getElementById('root')!).render(
                     element={
                       <ProtectedRoute>
                         <OrdersPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="orders/payments/:paymentId"
+                    element={
+                      <ProtectedRoute>
+                        <OrderPaymentPage />
                       </ProtectedRoute>
                     }
                   />

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { isAxiosError } from 'axios'
 import {
   AlertTriangle,
   Clock,
-  Copy,
   Eye,
   ImagePlus,
   Loader2,
@@ -12,6 +12,7 @@ import {
   PackageCheck,
   Phone,
   Plus,
+  Receipt,
   RotateCcw,
   Star,
   Store,
@@ -38,13 +39,15 @@ import {
 } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
+import { getOrderTotal, getPaymentDeadline } from '../lib/orderPayment'
 import type {
   MediaType,
   OrderDetail,
   OrderItemSnapshot,
   OrderStatus,
   OrderSummary,
-  PaginatedRes
+  PaginatedRes,
+  Review
 } from '../types/api'
 
 const VALID_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
@@ -59,6 +62,7 @@ const VALID_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
 interface ReviewTarget {
   orderId: number
   item: OrderItemSnapshot
+  delivered: boolean
 }
 
 export default function OrdersPage() {
@@ -97,6 +101,14 @@ export default function OrdersPage() {
   const [reviewMediaType, setReviewMediaType] = useState<MediaType>('IMAGE')
   const [reviewMedias, setReviewMedias] = useState<Array<{ url: string; type: MediaType }>>([])
   const [isReviewing, setIsReviewing] = useState(false)
+  const [existingReview, setExistingReview] = useState<Review | null>(null)
+  const [reviewLoading, setReviewLoading] = useState(false)
+  const [reviewError, setReviewError] = useState(false)
+  const [reviewRevision, setReviewRevision] = useState(0)
+  const reviewDialogRef = useRef<HTMLDialogElement>(null)
+  const canSubmitReview = reviewTarget?.delivered && (existingReview
+    ? existingReview.updateCount < 1 && user?.role.permissions.some((p) => p.method === 'PUT' && p.path === '/reviews/:reviewId')
+    : user?.role.permissions.some((p) => p.method === 'POST' && p.path === '/reviews'))
 
   const fetchOrders = useCallback(async () => {
     setIsLoading(true)
@@ -136,9 +148,12 @@ export default function OrdersPage() {
     void fetchOrders()
     const currentDetail = detailOrderRef.current
     if (currentDetail && currentDetail.status === 'PENDING_PAYMENT') {
+      const reqId = detailRequestIdRef.current
       http
         .get<OrderDetail>(`/orders/${currentDetail.id}`)
-        .then((res) => setDetailOrder(res.data))
+        .then((res) => {
+          if (detailRequestIdRef.current === reqId) setDetailOrder(res.data)
+        })
         .catch(() => {})
     }
   }, [lastPaymentSuccessAt, fetchOrders])
@@ -192,13 +207,63 @@ export default function OrdersPage() {
     }
   }
 
-  const openReviewModal = (orderId: number, item: OrderItemSnapshot) => {
-    setReviewTarget({ orderId, item })
-    setReviewRating(5)
-    setReviewContent('')
-    setReviewImageInput('')
-    setReviewMediaType('IMAGE')
-    setReviewMedias([])
+  const reviewUserId = user?.id
+
+  useEffect(() => {
+    const dialog = reviewDialogRef.current
+    if (reviewTarget && dialog && !dialog.open) dialog.showModal()
+  }, [reviewTarget])
+
+  useEffect(() => {
+    const productId = reviewTarget?.item.productId
+    if (!reviewTarget || !productId || !reviewUserId) return
+    const controller = new AbortController()
+    const loadReview = async () => {
+      let page = 1
+      let totalPages = 1
+      while (page <= totalPages) {
+        const { data } = await http.get<PaginatedRes<Review>>(`/reviews/products/${productId}`, {
+          params: { page, limit: 50 },
+          signal: controller.signal
+        })
+        const match = data.data.find((review) =>
+          review.orderId === reviewTarget.orderId && review.userId === reviewUserId
+        )
+        if (match) return match
+        totalPages = data.totalPages
+        page++
+      }
+      return null
+    }
+
+    setReviewLoading(true)
+    setReviewError(false)
+    void loadReview().then((review) => {
+      if (controller.signal.aborted) return
+      setExistingReview(review)
+      setReviewRating(review?.rating || 5)
+      setReviewContent(review?.content ?? '')
+      setReviewMedias(review?.medias.map(({ url, type }) => ({ url, type })) ?? [])
+      setReviewImageInput('')
+      setReviewMediaType('IMAGE')
+    }).catch(() => {
+      if (!controller.signal.aborted) setReviewError(true)
+    }).finally(() => {
+      if (!controller.signal.aborted) setReviewLoading(false)
+    })
+    return () => controller.abort()
+  }, [reviewTarget, reviewUserId, reviewRevision])
+
+  const openReviewModal = (order: OrderSummary, item: OrderItemSnapshot) => {
+    setExistingReview(null)
+    setReviewLoading(true)
+    setReviewError(false)
+    setReviewTarget({ orderId: order.id, item, delivered: order.status === 'DELIVERED' })
+  }
+
+  const closeReviewModal = () => {
+    reviewDialogRef.current?.close()
+    setReviewTarget(null)
   }
 
   const handleAddReviewImage = () => {
@@ -214,7 +279,7 @@ export default function OrdersPage() {
 
   const submitReview = async (e: FormEvent) => {
     e.preventDefault()
-    if (!reviewTarget || reviewTarget.item.productId === null) return
+    if (!reviewTarget || reviewTarget.item.productId === null || !canSubmitReview || reviewLoading || reviewError || isReviewing) return
     const content = reviewContent.trim()
     if (!content) {
       toast.warning(t('product.reviewContentRequired'))
@@ -222,29 +287,36 @@ export default function OrdersPage() {
     }
     setIsReviewing(true)
     try {
-      await http.post('/reviews', {
+      const payload = {
         productId: reviewTarget.item.productId,
         orderId: reviewTarget.orderId,
         rating: reviewRating,
         content,
         medias: reviewMedias
-      })
-      toast.success(t('orders.reviewSent'))
-      setReviewTarget(null)
+      }
+      if (existingReview) {
+        await http.put(`/reviews/${existingReview.id}`, payload)
+        toast.success(t('product.reviewUpdated'))
+      } else {
+        await http.post('/reviews', payload)
+        toast.success(t('orders.reviewSent'))
+      }
+      closeReviewModal()
     } catch (err) {
-      toast.error(getApiErrorMessage(err, t('orders.reviewSendFailed'), lang))
+      if (!existingReview && isAxiosError(err) && err.response?.status === 409) {
+        reloadReview()
+      }
+      const fallback = existingReview ? t('product.reviewUpdateFailed') : t('orders.reviewSendFailed')
+      toast.error(getApiErrorMessage(err, fallback, lang))
     } finally {
       setIsReviewing(false)
     }
   }
 
-  const copyCode = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code)
-      toast.success(t('orders.copiedCode', { code }))
-    } catch {
-      toast.error(t('orders.copyShortFail'))
-    }
+  const reloadReview = () => {
+    setReviewLoading(true)
+    setReviewError(false)
+    setReviewRevision((value) => value + 1)
   }
 
   return (
@@ -319,7 +391,7 @@ export default function OrdersPage() {
         <div className="space-y-4">
           {orders.map((order) => {
             const meta = getOrderStatusMeta(order.status, lang)
-            const orderTotal = order.items.reduce((sum, i) => sum + i.skuPrice * i.quantity, 0)
+            const orderTotal = getOrderTotal(order)
             const payCode = `DH${order.paymentId}`
             const canReorder = ['DELIVERED', 'RETURNED', 'CANCELLED'].includes(order.status)
 
@@ -336,15 +408,15 @@ export default function OrdersPage() {
                     </span>
                     <span className="text-stone-400">·</span>
                     <span className="text-stone-500">{formatDate(order.createdAt, true, lang)}</span>
-                    <button
-                      type="button"
-                      onClick={() => void copyCode(payCode)}
-                      title={t('orders.copyPayCode')}
+                    <Link
+                      to={`/orders/payments/${order.paymentId}`}
+                      aria-label={t('payment.title', { code: payCode })}
+                      title={t('payment.open')}
                       className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-mono text-xs font-semibold text-stone-600 ring-1 ring-stone-200 hover:text-orange-600"
                     >
                       {payCode}
-                      <Copy className="h-3 w-3" />
-                    </button>
+                      <Receipt className="h-3 w-3" />
+                    </Link>
                     {order.shopId !== null && (
                       <Link
                         to={`/?createdById=${order.shopId}`}
@@ -365,7 +437,7 @@ export default function OrdersPage() {
                 </div>
 
                 {order.status === 'PENDING_PAYMENT' && (() => {
-                  const deadlineMs = new Date(order.createdAt).getTime() + 24 * 60 * 60 * 1000
+                  const deadlineMs = getPaymentDeadline(order.createdAt)
                   if (!Number.isFinite(deadlineMs)) return null
                   const expired = Date.now() >= deadlineMs
                   return (
@@ -437,14 +509,14 @@ export default function OrdersPage() {
                               {t('orders.reorder')}
                             </Link>
                           )}
-                          {order.status === 'DELIVERED' && item.productId !== null && (
+                          {(order.status === 'DELIVERED' || order.status === 'RETURNED') && item.productId !== null && (
                             <button
                               type="button"
-                              onClick={() => openReviewModal(order.id, item)}
+                              onClick={() => openReviewModal(order, item)}
                               className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
                             >
                               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                              {t('orders.reviewBtn')}
+                              {t(order.status === 'RETURNED' ? 'orders.viewReview' : 'orders.reviewBtn')}
                             </button>
                           )}
                         </div>
@@ -533,9 +605,9 @@ export default function OrdersPage() {
                       </h2>
                       <p className="mt-0.5 text-xs text-stone-500">
                         {t('orders.placedAt', { date: formatDate(detailOrder.createdAt, true, lang) })}{' '}
-                        <span className="font-mono font-semibold text-orange-700">
-                          DH{detailOrder.paymentId}
-                        </span>
+                        <Link to={`/orders/payments/${detailOrder.paymentId}`} className="font-mono font-semibold text-orange-700 hover:underline">
+                          {t('payment.title', { code: `DH${detailOrder.paymentId}` })}
+                        </Link>
                       </p>
                       <span
                         className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${detailMeta.badgeClass}`}
@@ -602,10 +674,7 @@ export default function OrdersPage() {
                         {t('orders.grandTotal')}
                       </span>
                       <span className="text-xl font-extrabold text-orange-600">
-                        {formatCurrency(
-                          detailOrder.items.reduce((s, i) => s + i.skuPrice * i.quantity, 0),
-                          lang
-                        )}
+                        {formatCurrency(getOrderTotal(detailOrder), lang)}
                       </span>
                     </div>
                   </div>
@@ -659,146 +728,201 @@ export default function OrdersPage() {
 
       {/* Write Review Modal */}
       {reviewTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setReviewTarget(null)}
-              aria-label={t('common.close')}
-              className="absolute right-4 top-4 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
+        <dialog
+          ref={reviewDialogRef}
+          aria-labelledby="order-review-title"
+          onCancel={(event) => {
+            event.preventDefault()
+            if (!isReviewing) closeReviewModal()
+          }}
+          className="relative m-auto max-h-[88vh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl backdrop:bg-black/50"
+        >
+          <button
+            type="button"
+            disabled={isReviewing}
+            onClick={closeReviewModal}
+            aria-label={t('common.close')}
+            className="absolute right-4 top-4 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
 
-            <h2 className="text-lg font-extrabold text-stone-900">{t('orders.writeReviewTitle')}</h2>
-            <p className="mt-0.5 text-xs text-stone-500">
-              {t('orders.orderNumber', { id: reviewTarget.orderId })} ·{' '}
-              {getLocalizedProductName(
-                reviewTarget.item.productName,
-                reviewTarget.item.productTranslations,
-                lang
-              )}{' '}
-              ({reviewTarget.item.skuValue})
+          <h2 id="order-review-title" className="pr-5 text-lg font-extrabold text-stone-900">
+            {t(reviewLoading || reviewError
+              ? 'orders.reviewBtn'
+              : existingReview && canSubmitReview
+                ? 'product.editReviewTitle'
+                : canSubmitReview ? 'orders.writeReviewTitle' : 'orders.viewReview')}
+          </h2>
+          <p className="mt-0.5 text-xs text-stone-500">
+            {t('orders.orderNumber', { id: reviewTarget.orderId })} ·{' '}
+            {getLocalizedProductName(
+              reviewTarget.item.productName,
+              reviewTarget.item.productTranslations,
+              lang
+            )}{' '}
+            ({reviewTarget.item.skuValue})
+          </p>
+
+          {reviewLoading ? (
+            <p role="status" className="mt-5 flex items-center gap-2 text-sm text-stone-600">
+              <Loader2 className="h-4 w-4 animate-spin text-orange-600" /> {t('common.loading')}
             </p>
-
-            <form onSubmit={(e) => void submitReview(e)} className="mt-5 space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  {t('orders.satisfactionLabel')}
-                </label>
-                <StarRating
-                  value={reviewRating}
-                  onChange={setReviewRating}
-                  size="lg"
-                  showLabel
-                />
+          ) : reviewError ? (
+            <div className="mt-5 space-y-3">
+              <p role="alert" className="text-sm text-red-700">{t('orders.reviewLoadFailed')}</p>
+              <button type="button" onClick={reloadReview} className="rounded-lg border border-stone-200 px-3 py-2 text-xs font-semibold hover:bg-stone-50">
+                {t('common.retry')}
+              </button>
+            </div>
+          ) : !canSubmitReview ? (
+            existingReview ? (
+              <div className="mt-5 space-y-3 rounded-2xl bg-stone-50 p-4 text-sm text-stone-700">
+                <StarRating value={existingReview.rating} showLabel />
+                <p className="whitespace-pre-wrap wrap-break-word">{existingReview.content}</p>
+                {existingReview.medias.length > 0 && (
+                  <ul className="flex flex-wrap gap-2">
+                    {existingReview.medias.map((media, index) => {
+                      const url = getValidImageUrl(media.url)
+                      return url && (
+                        <li key={media.id}>
+                          <a href={url} target="_blank" rel="noreferrer" className="inline-flex rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-orange-700 hover:underline">
+                            {t(media.type === 'VIDEO' ? 'product.mediaTypeVideo' : 'product.mediaTypeImage')} {index + 1}
+                          </a>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+                {existingReview.updateCount >= 1 && <p className="text-xs text-stone-500">{t('orders.reviewEditUsed')}</p>}
               </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  {t('orders.yourReviewLabel')}
-                </label>
-                <textarea
-                  required
-                  rows={4}
-                  value={reviewContent}
-                  onChange={(e) => setReviewContent(e.target.value)}
-                  placeholder={t('orders.reviewPlaceholder')}
-                  className="w-full rounded-xl border border-stone-200 bg-stone-50 p-3 text-sm text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-stone-600">
-                  {t('orders.attachMediaLabel')}
-                </label>
-                <div className="flex gap-2">
-                  <select
-                    value={reviewMediaType}
-                    onChange={(e) => setReviewMediaType(e.target.value as MediaType)}
-                    className="h-9 rounded-xl border border-stone-200 bg-stone-50 px-2 text-xs font-semibold text-stone-700"
-                  >
-                    <option value="IMAGE">{t('product.mediaTypeImage')}</option>
-                    <option value="VIDEO">{t('product.mediaTypeVideo')}</option>
-                  </select>
-                  <div className="relative flex-1">
-                    <ImagePlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
-                    <input
-                      type="text"
-                      value={reviewImageInput}
-                      onChange={(e) => setReviewImageInput(e.target.value)}
-                      placeholder="https://example.com/photo.jpg"
-                      className="h-9 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3 text-xs focus:border-orange-500 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddReviewImage}
-                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {t('common.add')}
-                  </button>
-                  <ImageUploadButton
-                    multiple
-                    compact
-                    onUploaded={(urls) =>
-                      setReviewMedias((prev) => {
-                        const existing = new Set(prev.map((m) => m.url))
-                        const additions = urls
-                          .filter((u) => !existing.has(u))
-                          .map((url) => ({ url, type: 'IMAGE' as MediaType }))
-                        return [...prev, ...additions]
-                      })
-                    }
+            ) : <p className="mt-5 text-sm text-stone-500">{t('orders.noReview')}</p>
+          ) : (
+            <form onSubmit={(e) => void submitReview(e)} className="mt-5">
+              <fieldset disabled={isReviewing} className="min-w-0 space-y-4">
+                {existingReview && <p className="text-xs text-stone-500">{t('product.editReviewOnceHint')}</p>}
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+                    {t('orders.satisfactionLabel')}
+                  </label>
+                  <StarRating
+                    value={reviewRating}
+                    onChange={setReviewRating}
+                    size="lg"
+                    showLabel
                   />
                 </div>
-                {reviewMedias.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {reviewMedias.map((m) => (
-                      <div
-                        key={m.url}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] text-stone-600"
-                      >
-                        <span className="rounded bg-white px-1 text-[10px] font-bold">
-                          {m.type}
-                        </span>
-                        <span className="max-w-40 truncate">{m.url}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReviewMedias((prev) => prev.filter((item) => item.url !== m.url))
-                          }
-                          className="text-stone-400 hover:text-red-600"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
 
-              <div className="flex gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setReviewTarget(null)}
-                  className="flex-1 rounded-xl border border-stone-200 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isReviewing}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-600 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
-                >
-                  {isReviewing && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {t('orders.submitReview')}
-                </button>
-              </div>
+                <div>
+                  <label htmlFor="order-review-content" className="mb-1.5 block text-xs font-semibold text-stone-600">
+                    {t('orders.yourReviewLabel')}
+                  </label>
+                  <textarea
+                    id="order-review-content"
+                    required
+                    rows={4}
+                    value={reviewContent}
+                    onChange={(e) => setReviewContent(e.target.value)}
+                    placeholder={t('orders.reviewPlaceholder')}
+                    className="w-full rounded-xl border border-stone-200 bg-stone-50 p-3 text-sm text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-stone-600">
+                    {t('orders.attachMediaLabel')}
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      aria-label={t('orders.attachMediaLabel')}
+                      value={reviewMediaType}
+                      onChange={(e) => setReviewMediaType(e.target.value as MediaType)}
+                      className="h-9 rounded-xl border border-stone-200 bg-stone-50 px-2 text-xs font-semibold text-stone-700"
+                    >
+                      <option value="IMAGE">{t('product.mediaTypeImage')}</option>
+                      <option value="VIDEO">{t('product.mediaTypeVideo')}</option>
+                    </select>
+                    <div className="relative min-w-36 flex-1">
+                      <ImagePlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                      <input
+                        type="text"
+                        aria-label={t('orders.reviewMediaUrl')}
+                        value={reviewImageInput}
+                        onChange={(e) => setReviewImageInput(e.target.value)}
+                        placeholder="https://example.com/photo.jpg"
+                        className="h-9 w-full rounded-xl border border-stone-200 bg-stone-50 pl-9 pr-3 text-xs focus:border-orange-500 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddReviewImage}
+                      className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t('common.add')}
+                    </button>
+                    <ImageUploadButton
+                      multiple
+                      compact
+                      onUploaded={(urls) =>
+                        setReviewMedias((prev) => {
+                          const existing = new Set(prev.map((m) => m.url))
+                          const additions = urls
+                            .filter((u) => !existing.has(u))
+                            .map((url) => ({ url, type: 'IMAGE' as MediaType }))
+                          return [...prev, ...additions]
+                        })
+                      }
+                    />
+                  </div>
+                  {reviewMedias.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {reviewMedias.map((m) => (
+                        <div
+                          key={m.url}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] text-stone-600"
+                        >
+                          <span className="rounded bg-white px-1 text-[10px] font-bold">
+                            {m.type}
+                          </span>
+                          <span className="max-w-40 truncate">{m.url}</span>
+                          <button
+                            type="button"
+                            aria-label={`${t('common.delete')} ${m.url}`}
+                            onClick={() =>
+                              setReviewMedias((prev) => prev.filter((item) => item.url !== m.url))
+                            }
+                            className="text-stone-400 hover:text-red-600"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={closeReviewModal}
+                    className="flex-1 rounded-xl border border-stone-200 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isReviewing}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-600 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+                  >
+                    {isReviewing && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {t(existingReview ? 'common.save' : 'orders.submitReview')}
+                  </button>
+                </div>
+              </fieldset>
             </form>
-          </div>
-        </div>
+          )}
+        </dialog>
       )}
     </div>
   )

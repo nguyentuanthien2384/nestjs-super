@@ -5,7 +5,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Copy,
   Loader2,
   MapPin,
   MessageCircle,
@@ -27,10 +26,12 @@ import { useToast } from '../contexts/ToastContext'
 import { formatCurrency, getApiErrorMessage, getLocalizedProductName, getValidImageUrl } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import http from '../lib/http'
+import { isPaymentConfirmed } from '../lib/orderPayment'
 import type {
   CartItemDetail,
   CreateOrderRes,
   CreateOrderShopPayload,
+  OrderDetail,
   OrderReceiver,
   ProductDetail,
   SKU
@@ -66,7 +67,21 @@ export default function CartPage() {
 
   // Success modal + realtime payment tracking
   const [orderResult, setOrderResult] = useState<CreateOrderRes | null>(null)
-  const orderCreatedAtRef = useRef<number>(0)
+  const [confirmedPaymentId, setConfirmedPaymentId] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!orderResult) return
+    const controller = new AbortController()
+    // The payment event has no ID, so verify the orders from this checkout.
+    Promise.all(orderResult.orders.map(({ id }) =>
+      http.get<OrderDetail>(`/orders/${id}`, { signal: controller.signal })
+    )).then((responses) => {
+      if (!controller.signal.aborted && isPaymentConfirmed(responses.map(({ data }) => data))) {
+        setConfirmedPaymentId(orderResult.paymentId)
+      }
+    }).catch(() => { /* Payment can still be checked from the order history. */ })
+    return () => controller.abort()
+  }, [orderResult, lastPaymentSuccessAt, paymentConnected])
 
   useEffect(() => {
     void fetchCart()
@@ -348,7 +363,6 @@ export default function CartPage() {
     setIsSubmitting(true)
     try {
       const res = await http.post<CreateOrderRes>('/orders', payload)
-      orderCreatedAtRef.current = Date.now()
       setOrderResult(res.data)
       setSelectedIds(new Set())
       await fetchCart()
@@ -357,15 +371,6 @@ export default function CartPage() {
       toast.error(getApiErrorMessage(err, t('cart.orderCreatedFailed'), lang))
     } finally {
       setIsSubmitting(false)
-    }
-  }
-
-  const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      toast.success(t('common.copied', { text }))
-    } catch {
-      toast.error(t('common.copyFailed'))
     }
   }
 
@@ -893,9 +898,7 @@ export default function CartPage() {
 
       {/* Order Created Success Modal */}
       {orderResult && (() => {
-        const isPaidRealtime = Boolean(
-          lastPaymentSuccessAt && lastPaymentSuccessAt > orderCreatedAtRef.current
-        )
+        const isPaidRealtime = confirmedPaymentId === orderResult.paymentId
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
             <div className="relative w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
@@ -941,14 +944,9 @@ export default function CartPage() {
                 </div>
                 <div className="flex items-center justify-between border-t border-stone-200 pt-3">
                   <span className="text-stone-500">{t('cart.transferContent')}</span>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(`DH${orderResult.paymentId}`)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-orange-100 px-2.5 py-1 font-mono text-sm font-bold text-orange-700 transition hover:bg-orange-200"
-                  >
+                  <span className="rounded-lg bg-orange-100 px-2.5 py-1 font-mono text-sm font-bold text-orange-700">
                     DH{orderResult.paymentId}
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
+                  </span>
                 </div>
               </div>
 
@@ -964,11 +962,11 @@ export default function CartPage() {
                   type="button"
                   onClick={() => {
                     setOrderResult(null)
-                    navigate('/orders')
+                    navigate(`/orders/payments/${orderResult.paymentId}`)
                   }}
                   className="flex-1 rounded-xl bg-orange-600 py-2.5 text-sm font-bold text-white hover:bg-orange-700"
                 >
-                  {t('cart.viewOrders')}
+                  {t('payment.open')}
                 </button>
               </div>
             </div>

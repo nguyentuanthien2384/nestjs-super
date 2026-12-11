@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { CheckCircle2, Globe, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CheckCircle2, Eye, Globe, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import RecordDetailsDialog from './RecordDetailsDialog'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { getApiErrorMessage } from '../../lib/format'
 import http from '../../lib/http'
+import { useI18n } from '../../lib/i18n'
 import type { GetLanguagesRes, Language } from '../../types/api'
 
 export default function LanguagesAdminTab() {
+  const { user } = useAuth()
+  const { t } = useI18n()
   const toast = useToast()
+  const canView = user?.role.permissions.some((p) => p.method === 'GET' && p.path === '/languages/:languageId')
+  const [detailsId, setDetailsId] = useState<string | null>(null)
 
   const [languages, setLanguages] = useState<Language[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -138,6 +145,11 @@ export default function LanguagesAdminTab() {
                     <td className="px-4 py-3 font-semibold text-stone-900">{lang.name}</td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        {canView && (
+                          <button type="button" onClick={() => setDetailsId(lang.id)} aria-label={t('admin.languageDetail')} title={t('admin.languageDetail')} className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600">
+                            <Eye className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEdit(lang)}
@@ -161,6 +173,15 @@ export default function LanguagesAdminTab() {
           </div>
         )}
       </div>
+
+      {detailsId !== null && canView && (
+        <RecordDetailsDialog<Language>
+          endpoint={`/languages/${encodeURIComponent(detailsId)}`}
+          title="admin.languageDetail"
+          fields={(record) => [['admin.detailName', record.name]]}
+          onClose={() => setDetailsId(null)}
+        />
+      )}
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">

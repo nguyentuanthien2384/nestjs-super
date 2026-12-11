@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { CheckCircle2, Globe, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CheckCircle2, Eye, Globe, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { invalidateCatalogCache } from '../../lib/catalogCache'
@@ -7,6 +7,7 @@ import { getApiErrorMessage } from '../../lib/format'
 import http from '../../lib/http'
 import { useI18n } from '../../lib/i18n'
 import type { GetLanguagesRes, Language } from '../../types/api'
+import RecordDetailsDialog from './RecordDetailsDialog'
 
 export type TranslationEntityType = 'brand' | 'category' | 'product'
 
@@ -15,6 +16,10 @@ interface TranslationRecord {
   languageId: string
   name: string
   description: string
+  createdAt: string
+  updatedAt: string
+  createdById: number | null
+  updatedById: number | null
 }
 
 interface TranslationsModalProps {
@@ -79,6 +84,9 @@ export default function TranslationsModal({
 
   const permissions = user?.role.permissions ?? []
   const isAdmin = user?.role.name === 'ADMIN'
+  const canView = permissions.some(
+    (p) => p.method === 'GET' && p.path === `${config.translationBase}/${config.paramName}`
+  )
 
   const canCreate =
     isAdmin || permissions.some((p) => p.method === 'POST' && p.path === config.translationBase)
@@ -98,6 +106,7 @@ export default function TranslationsModal({
   const [translations, setTranslations] = useState<TranslationRecord[]>([])
   const [languages, setLanguages] = useState<Array<{ id: string; name: string }>>(FALLBACK_LANGUAGES)
   const [isLoading, setIsLoading] = useState(true)
+  const [detailsId, setDetailsId] = useState<number | null>(null)
 
   // Form state
   const [editing, setEditing] = useState<TranslationRecord | null>(null)
@@ -309,8 +318,13 @@ export default function TranslationsModal({
                     )}
                   </div>
 
-                  {(canUpdate || canDelete) && (
+                  {(canView || canUpdate || canDelete) && (
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {canView && (
+                        <button type="button" onClick={() => setDetailsId(tr.id)} aria-label={t('admin.translationDetail')} title={t('admin.translationDetail')} className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600">
+                          <Eye className="h-4 w-4" />
+                        </button>
+                      )}
                       {canUpdate && (
                         <button
                           type="button"
@@ -462,6 +476,17 @@ export default function TranslationsModal({
           <p className="mt-4 rounded-xl bg-stone-50 px-3.5 py-2.5 text-xs text-stone-500">
             {t('translations.noPermission')}
           </p>
+        )}
+        {detailsId !== null && canView && (
+          <RecordDetailsDialog<TranslationRecord>
+            endpoint={`${config.translationBase}/${detailsId}`}
+            title="admin.translationDetail"
+            fields={(record) => [
+              ['translations.languageLabel', record.languageId], ['admin.detailName', record.name],
+              ['translations.descriptionLabel', record.description]
+            ]}
+            onClose={() => setDetailsId(null)}
+          />
         )}
       </div>
     </div>

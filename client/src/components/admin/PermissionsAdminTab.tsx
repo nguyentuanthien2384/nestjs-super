@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { CheckCircle2, KeyRound, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CheckCircle2, Eye, KeyRound, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import Pagination from '../Pagination'
+import RecordDetailsDialog from './RecordDetailsDialog'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { getApiErrorMessage } from '../../lib/format'
 import http from '../../lib/http'
+import { useI18n } from '../../lib/i18n'
 import type { HttpMethod, PaginatedRes, Permission } from '../../types/api'
 
 const HTTP_METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'HEAD']
@@ -19,7 +22,11 @@ const METHOD_BADGE: Record<HttpMethod, string> = {
 }
 
 export default function PermissionsAdminTab() {
+  const { user } = useAuth()
+  const { t } = useI18n()
   const toast = useToast()
+  const canView = user?.role.permissions.some((p) => p.method === 'GET' && p.path === '/permissions/:permissionId')
+  const [detailsId, setDetailsId] = useState<number | null>(null)
 
   const [permissions, setPermissions] = useState<Permission[]>([])
   const [page, setPage] = useState(1)
@@ -178,6 +185,11 @@ export default function PermissionsAdminTab() {
                     <td className="px-4 py-3 font-mono text-xs text-stone-600">{p.path}</td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        {canView && (
+                          <button type="button" onClick={() => setDetailsId(p.id)} aria-label={t('admin.permissionDetail')} title={t('admin.permissionDetail')} className="rounded-lg p-1.5 text-stone-500 hover:bg-orange-50 hover:text-orange-600">
+                            <Eye className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEdit(p)}
@@ -203,6 +215,19 @@ export default function PermissionsAdminTab() {
       </div>
 
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+
+      {detailsId !== null && canView && (
+        <RecordDetailsDialog<Permission>
+          endpoint={`/permissions/${detailsId}`}
+          title="admin.permissionDetail"
+          fields={(record) => [
+            ['admin.detailName', record.name], ['admin.detailModule', record.module],
+            ['admin.detailMethod', record.method], ['admin.detailPath', record.path],
+            ['translations.descriptionLabel', record.description]
+          ]}
+          onClose={() => setDetailsId(null)}
+        />
+      )}
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">

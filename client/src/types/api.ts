@@ -289,6 +289,8 @@ export interface Permission {
   module: string
   path: string
   method: HttpMethod
+  createdById: number | null
+  updatedById: number | null
   createdAt: string
   updatedAt: string
 }
@@ -325,6 +327,8 @@ export interface AdminUser {
 export interface Language {
   id: string
   name: string
+  createdById: number | null
+  updatedById: number | null
   createdAt: string
   updatedAt: string
 }
